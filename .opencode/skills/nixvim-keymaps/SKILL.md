@@ -34,13 +34,49 @@ Rule: group labels go in `which-keys.nix` and nowhere else, even when the group'
 bindings live in another module. This was decided explicitly — do not put a group
 label next to the feature that owns the bindings.
 
-A group label is two things in two places, and both are required:
-
-1. A `keymaps` entry with an empty `action` so the prefix itself is a real mapping.
-2. A `plugins.which-key.settings.spec` entry that supplies `group` and `icon`.
+A group label is **one** thing: a `plugins.which-key.settings.spec` entry that
+supplies `group` and `icon`. That entry alone is what makes the prefix render as a
+labelled group.
 
 ```nix
-# config/diagnostic.nix — the binding half
+# config/plugins/which-keys.nix — the label. This is all that is required.
+{
+  "__unkeyed-1" = "<leader>d";
+  group = "Diagnostic";
+  icon = "<codepoint>";   # a real Nerd Font glyph; see Icons below
+  mode = "n";
+}
+```
+
+A `keymaps` entry with an empty `action` for the prefix is a **separate, optional**
+extra that only makes the bare prefix a real no-op mapping instead of an undefined
+key. It is not what creates the label. Only `<leader>d`
+(`config/diagnostic.nix`) and `<leader>g` (`config/plugins/snacks.nix`) have one,
+kept deliberately.
+
+**Do not "restore" the missing halves.** Six of the nine group labels
+(`<leader>s f c t n x`) have no `action = ""` keymap and all render correctly.
+Verified by loading the generated config and reading `which-key.config.mappings`,
+where all nine appear with `group = true`:
+
+```
+loaded=true mappings=306
+  lhs=g              group=true   desc=Go to
+  lhs=<leader>s      group=true   desc=Show
+  lhs=<leader>f      group=true   desc=Find
+  lhs=<leader>g      group=true   desc=Git
+  lhs=<leader>c      group=true   desc=Code
+  lhs=<leader>d      group=true   desc=Diagnostic
+  lhs=<leader>t      group=true   desc=Test
+  lhs=<leader>n      group=true   desc=New
+  lhs=<leader>x      group=true   desc=Close
+```
+
+If you add a no-op prefix mapping, it belongs in the module that owns the group's
+bindings — never in `which-keys.nix`, which holds only the spec.
+
+```nix
+# config/diagnostic.nix — the optional no-op prefix mapping
 keymaps = [
   {
     key = "<leader>d";
@@ -49,16 +85,6 @@ keymaps = [
     action = "";
   }
 ];
-```
-
-```nix
-# config/plugins/which-keys.nix — the label half
-{
-  "__unkeyed-1" = "<leader>d";
-  group = "Diagnostic";
-  icon = "";
-  mode = "n";
-}
 ```
 
 ## Writing the spec: `__unkeyed-N`, never a string key
@@ -83,14 +109,14 @@ To add a mapping from the same entry, chain them: `"__unkeyed-2" = "<cmd>Foo<CR>
 ## Icons
 
 **which-key derives icons automatically from `desc`.** A `<leader>` group with no
-spec entry still gets an icon if its description matches a built-in rule in
-`which-key/icons.lua`. Existing example: the `Diagnostic` group rendered
-`nf-md-list_status` purely from the rule `{ pattern = "diagnostic", ... }`.
+`icon` still gets one if its description matches a built-in rule in
+`which-key/icons.lua`. Existing example: the `Diagnostic` group resolves to
+`U+F15AB` from the rule `{ pattern = "diagnostic", icon = "<U+F15AB> ", ... }`.
 
-So before assuming a group has no icon, check the built-in rules:
+So before assuming a group has no icon, check the built-in rules. Read them as
+codepoints, since `grep` renders the glyphs as blanks:
 
 ```bash
-# locate the installed which-key, then read its auto-icon rules
 ICONS="$(nvim --headless -c 'lua io.write(vim.api.nvim_get_runtime_file("lua/which-key/icons.lua", false)[1] or "")' -c 'qa!' 2>&1)"
 grep -n 'pattern =\|plugin =' "$ICONS"
 ```
@@ -107,10 +133,19 @@ Two traps:
 Precedence, from `which-key/view.lua`: an explicit `node.mapping.icon` wins,
 otherwise rules are matched against `desc`.
 
-Several existing icons happen to coincide with a built-in rule (`Find` and `code`
-both resolve to `fa-search` / `` by default), so those groups would render an icon
-even without their `icon` field. Do not rely on that coincidence — keep the explicit
-icon so the rendering does not change if upstream edits a rule.
+Several existing icons happen to coincide with a built-in rule, so those groups
+would render an icon even without their `icon` field. Verified against the
+installed `which-key/icons.lua`:
+
+| Config group | Explicit icon | Built-in rule that would match `desc` |
+| --- | --- | --- |
+| `Find` | `U+F002` | `pattern = "find"` → `U+F002` (and `"search"`) |
+| `Code` | `U+F121` | `pattern = "code"` → `U+F121` |
+| `Diagnostic` | `U+F15AB` | `pattern = "diagnostic"` → `U+F15AB` |
+
+Note the built-in icons carry a trailing `U+0020` space; the explicit ones do not.
+Do not rely on the coincidence — keep the explicit icon so the rendering does not
+change if upstream edits a rule.
 
 Always set `icon` explicitly on a group label and verify the codepoint against the
 installed font with `scripts/check_group_icons.sh`. A codepoint the font does not
@@ -127,9 +162,10 @@ cover renders as a tofu box and nothing warns about it.
 }
 ```
 
-`<cmd>lua require('mod').fn()<CR>` is the house style. Group-label entries use
-`action = ""`. Verify plugin API names against the installed plugin source rather
-than assuming; a wrong name builds cleanly and fails only when pressed.
+`<cmd>lua require('mod').fn()<CR>` is the house style. A group-label *prefix* mapping,
+where one exists at all, uses `action = ""` — see the group-label section above for
+why that is optional. Verify plugin API names against the installed plugin source
+rather than assuming; a wrong name builds cleanly and fails only when pressed.
 
 ## Formatting
 
@@ -176,14 +212,40 @@ Two more traps when verifying:
 
 ## Checklist
 
-1. Put bindings in the feature's module; put the group label in
-   `config/plugins/which-keys.nix`.
+1. Put bindings in the feature's module; put the group label (a `settings.spec`
+   entry with `group` + `icon`) in `config/plugins/which-keys.nix`. Nothing else
+   belongs there.
 2. Use `"__unkeyed-1" = "<key>"` in the spec. Never a quoted string key.
 3. Give the group an explicit, real `icon`; never `icon = ""`.
-4. Run `check_which_key_spec.sh` and `check_group_icons.sh`.
-5. Run the alejandra check.
-6. Update `nixvim/docs/keymaps.md`.
-7. Build the affected packages: `nix build .#base --no-link`, `.#nix`, `.#python`.
+4. Re-read every icon as a **codepoint** afterwards — see the glyph round-trip
+   trap below. `git diff` cannot show you this.
+5. Run `check_which_key_spec.sh` and `check_group_icons.sh`.
+6. Run the alejandra check.
+7. Update `nixvim/docs/keymaps.md`.
+8. Build the affected packages: `nix build .#base --no-link`, `.#nix`, `.#python`.
+
+## Glyph round-trip trap
+
+An editor that round-trips text through a normalising codec will silently replace a
+Private Use Area codepoint with nothing, turning `icon = "<U+F002>"` into
+`icon = ""` — the exact blank-icon failure the Icons section warns about. This
+happened to the `Find` group while adding the `Git` label, and `git diff` was no
+help because it renders both the old and the new glyph as `""`.
+
+So after editing icons, dump the codepoints instead of reading the file:
+
+```bash
+nix shell nixpkgs#python3 -c python3 -- - <<'PY'
+import re
+src = open("nixvim/config/plugins/which-keys.nix", encoding="utf-8").read()
+for k, g, ic in re.findall(r'"__unkeyed-1" = "([^"]*)";\s*group = "([^"]*)";\s*icon = "([^"]*)";', src):
+    print(f"{k:12} {g:12} " + (" ".join(f"U+{ord(c):04X}" for c in ic) or "<EMPTY>"))
+PY
+```
+
+`check_group_icons.sh` catches an icon that is already empty (it reports
+`EMPTY ICON` and exits non-zero), so it is a usable guard — but it cannot
+distinguish a dropped glyph from a deliberately changed one. Only the dump can.
 
 ## Resources
 
