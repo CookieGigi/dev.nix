@@ -28,6 +28,12 @@ _: {
           mode = "n";
         }
         {
+          "__unkeyed-1" = "<leader>g";
+          group = "Git";
+          icon = "";
+          mode = "n";
+        }
+        {
           "__unkeyed-1" = "<leader>c";
           group = "Code";
           icon = "";

@@ -60,7 +60,7 @@ These bindings are defined in `config/plugins/actions.nix`, `config/plugins/snac
 | `<leader>d` | Normal | Diagnostic group label, no command | `which-keys.nix` |
 | `<leader>t` | Normal | Test group label, no command | `which-keys.nix` |
 
-The group-label entries have `action = ""`; they do not invoke a plugin command. Every `<leader>` group label is declared in `config/plugins/which-keys.nix`, including the ones owned by other modules.
+These group labels do not invoke a plugin command. Every `<leader>` group label is declared in `config/plugins/which-keys.nix` as a `plugins.which-key.settings.spec` entry carrying an explicit `group` and `icon`, including the ones whose bindings are owned by other modules. The spec entry alone is what renders the label; a `keymaps` entry with `action = ""` is an optional extra that makes the prefix a real no-op mapping, and only `<leader>g` and `<leader>d` have one.
 
 ### actions-preview
 
