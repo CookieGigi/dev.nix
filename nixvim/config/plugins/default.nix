@@ -1,6 +1,6 @@
 _: {
   imports = [
-    ./formater.nix
+    ./formatter.nix
     ./linter.nix
     ./icon.nix
     ./completion.nix

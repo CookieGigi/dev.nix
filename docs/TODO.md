@@ -177,13 +177,13 @@ beyond `<cmd>tabnext<CR>` vs `:tabnext` — both honour `{}` and `:tabnext 3`.
 
 ---
 
-### A5. `formater.nix` → `formatter.nix` — `[ ]`
+### A5. `formater.nix` → `formatter.nix` — `[x]` fixed
 
-Filename is missing a `t`. One-line rename plus one import fix.
-
-- [ ] `git mv nixvim/config/plugins/formater.nix nixvim/config/plugins/formatter.nix`
-- [ ] Update the import in `nixvim/config/plugins/default.nix`
-- [ ] Grep the skills and docs for the old name
+Filename was missing a `t`. **Done** — `git mv` to
+`nixvim/config/plugins/formatter.nix`, import updated in
+`nixvim/config/plugins/default.nix:3`, stale reference updated in
+`nixvim/docs/keymaps.md:265`. Repo-wide `grep formater` (excluding this file)
+returns nothing. `.#base`, `.#nix`, `.#python` build; `alejandra --check` clean.
 
 ---
 
@@ -305,10 +305,13 @@ real Lua default mappings on 0.12.5 — verified via `maparg`), plus `]d`, `[d`,
 
 ---
 
-### A8. `keymap.nix` `<leader>xt` description is wrong — `[ ]`
+### A8. `keymap.nix` `<leader>xt` description is wrong — `[x]` fixed
 
-`<leader>xt` has `options.desc = "Tab"` (`keymap.nix:24`), identical to
-`<leader>nt`. Should be `"Close tab"`. which-key shows the wrong label.
+Was `options.desc = "Tab"`, identical to `<leader>nt`, so which-key showed the
+wrong label. **Done** — now `"Close tab"` in `nixvim/config/keymap.nix`. Verified
+in the generated init: `{ action = "<cmd>tabclose<CR>", key = "<leader>xt",
+mode = "n", options = { desc = "Close tab" } }`, while `<leader>nt` keeps
+`desc = "Tab"`.
 
 ---
 

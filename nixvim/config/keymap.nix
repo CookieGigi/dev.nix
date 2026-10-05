@@ -22,7 +22,7 @@ _: {
     {
       key = "<leader>xt";
       mode = "n";
-      options.desc = "Tab";
+      options.desc = "Close tab";
       action = "<cmd>tabclose<CR>";
     }
 

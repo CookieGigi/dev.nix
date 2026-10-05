@@ -262,7 +262,7 @@ _: {
 
 This configuration sets `<leader>` to Space in `config/opts.nix`, so `Space l r` runs `:lsp restart`.
 
-For a plugin action, put a `keymaps` block alongside `plugins`, not inside the individual plugin settings. For example, in `config/plugins/formater.nix`:
+For a plugin action, put a `keymaps` block alongside `plugins`, not inside the individual plugin settings. For example, in `config/plugins/formatter.nix`:
 
 ```nix
 keymaps = [
