@@ -82,6 +82,17 @@ Notes that are easy to get wrong:
 - nixvim's `plugins.neotest.adapters.<name>` takes `enable`, `package`,
   `settings` — it generates the `require("neotest-<name>")` call. Do not write
   the `require` yourself.
+- **A merged plugin pack can drop a plugin's root-level files.**
+  `performance.combinePlugins` (on for all three profiles) links only the
+  standard runtime subdirectories, so neotest-python's root-level `neotest.py`
+  disappears and `require("neotest-python.base").get_script_path()` aborts with
+  `neotest.py not found`. Neither `nix build` nor an `require`-ability check
+  notices. Fix it by adding the plugin to
+  `performance.combinePlugins.standalonePlugins` — that option takes
+  **packages**, so bind `neotestPython = pkgs.vimPlugins.neotest-python;` in a
+  `let` and pass it to both the adapter's `package` and the list.
+  `check_language.sh` loads the adapter and resolves its script path for real,
+  so it catches this; the generated-init grep does not.
 - neotest-python's adapter method is `discover_positions`, not `positions`.
   Verify adapter method names against the installed plugin source rather than
   guessing; the adapter settings are flat keys (`runner`, `args`,
@@ -212,6 +223,8 @@ is worthless. Both of these were verified to exit 1:
   `.#rust does not build`.
 - An overlay wired in but with `lintersByFt.rustt` misspelled → builds fine,
   reports `lint has no linters_by_ft entry for "rust"` and `RESULT: FAIL`.
+- The neotest adapter's root-level script missing from a merged plugin pack →
+  `the neotest adapter cannot reach its script -- BROKEN ...` and `RESULT: FAIL`.
 
 ## Adding a devShell to a downstream project
 

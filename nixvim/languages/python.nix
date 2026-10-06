@@ -10,6 +10,16 @@
   # `extraPackages` is what nixvim derives from it.
   pythonEnv = pkgs.python3.withPackages (ps: [ps.pytest]);
 
+  # neotest-python needs to stay out of the merged plugin pack. The pack only
+  # links the standard runtime directories (`/lua`, `/doc`, `/queries`, ...),
+  # so neotest-python's root-level `neotest.py` is dropped and
+  # `base.get_script_path()` aborts with "neotest.py not found". As a
+  # standalone plugin it gets its own runtimepath entry and the file is found
+  # again. The pack entry is named `vimplugin-neotest-python` because
+  # nixpkgs' `buildVimPlugin` prefixes plugin names, and neotest-python matches
+  # the resolved path against the `neotest-python/` suffix, so that still works.
+  neotestPython = pkgs.vimPlugins.neotest-python;
+
   # `mini.snippets` (enabled in config/plugins/snippets.nix, which is also where
   # the blink.cmp `mini_snippets` preset lives) has no filetype keying of its
   # own. `config.snippets` must be an *array*, scoping by language is done with
@@ -200,10 +210,13 @@ in {
 
   plugins.lint.lintersByFt.python = ["ruff"];
 
+  performance.combinePlugins.standalonePlugins = [neotestPython];
+
   # neotest itself is configured in config/plugins/neotest.nix; only the adapter
   # is language specific.
   plugins.neotest.adapters.python = {
     enable = true;
+    package = neotestPython;
     settings = {
       runner = "pytest";
       args = [

@@ -344,6 +344,9 @@ single 356-entry tags file for the merged pack), and
 `queries/nix/injections.scm` (`config.build.extraFiles` is force-added to
 `standalonePlugins` by `modules/top-level/files/default.nix:150`).
 
+A third entry was needed later, and for an unrelated reason — see the regression
+note under **Behavioural equivalence check** below.
+
 #### Measured effect: essentially none
 
 Honest result — this config was already fast, and the two knobs do not help it.
@@ -363,15 +366,44 @@ defensible claim. Both are kept because they are free once configured, and
 `combinePlugins` in particular stops the pack directory from growing one entry per
 plugin.
 
-#### Behavioural equivalence check
+#### Behavioural equivalence check — and the regression it missed
 
-Base and combined builds were diffed field-by-field under `--headless` and are
+Base and combined builds were diffed field-by-field under `--headless` and looked
 identical: 14/14 plugin modules `require`-able, catppuccin applies
 (`background = dark`), treesitter resolves `python`/`nix`/`lua`/`bash` parsers,
 snippet loader returns 15 entries / 19 prefixes for python and 0 for nix,
 `<C-j>` insert mapping and `mapleader = " "` intact, which-key loaded, and
 `:help conform` / `which-key.nvim` / `mini.snippets` / `neotest` / `nvim-nio` /
 `lint` all resolve to the right file.
+
+**That check was not sufficient, and `combinePlugins` did break something.**
+The merged pack only keeps the standard runtime subdirectories (`lua`, `doc`,
+`queries`, …), so `neotest-python`'s root-level `neotest.py` is dropped and
+`require("neotest-python.base").get_script_path()` aborts:
+
+```
+.../start/vimplugin-plugin-pack/lua/neotest-python/base.lua:103: neotest.py not found
+```
+
+Confirmed on both builds — the file is absent from the merged pack in this
+section's commit and the call errors there; with the fix below it resolves to the
+standalone directory and `filereadable()` is true. `nix build` succeeded the whole
+time, and so did `check_language.sh python`, because the script only grepped the
+generated init for the `require("neotest-python")` call. `require`-ability was
+never the thing that broke.
+
+Fix, in `languages/python.nix`: add `neotestPython = pkgs.vimPlugins.neotest-python;`
+to the `let`, pass it as `plugins.neotest.adapters.python.package`, and add it to
+`performance.combinePlugins.standalonePlugins`. Note `standalonePlugins` accepts
+**packages**, not just strings — nixpkgs' `buildVimPlugin` prefixes plugin names,
+so the pack entry is `vimplugin-neotest-python`, and neotest-python matches the
+resolved path against the `neotest-` suffix, so that still works.
+
+`check_language.sh` now has a fifth check that loads the adapter and resolves its
+script path for real. Verified to catch the regression: with the fix removed it
+reports `MISSING  the neotest adapter cannot reach its script -- BROKEN ...` and
+exits 1; with the fix it passes. `languages/nix.nix` has no adapter, so it prints
+a note and still passes.
 
 Two pre-existing quirks surfaced, both **identical in baseline and combined**, so
 neither is caused by these changes:
@@ -388,8 +420,10 @@ neither is caused by these changes:
 
 `nix build .#base .#nix .#python` all OK. `check_which_key_spec.sh python` → PASS
 (9 entries, notifs: 0). `check_group_icons.sh` → PASS (all 9 icons OK).
-`check_language.sh nix` and `check_language.sh python` → PASS. `alejandra --check
-flake.nix languages config` → clean.
+`check_language.sh nix` and `check_language.sh python` → PASS (the latter only
+once the neotest fix above was in; before that it passed while the adapter was
+broken — see the regression note). `alejandra --check flake.nix languages config`
+→ clean.
 
 > **Note for whoever picks this up:** `performance.nix` had to be `git add`ed
 > before `nix build .#base` would even resolve — see the repo AGENTS.md rule about

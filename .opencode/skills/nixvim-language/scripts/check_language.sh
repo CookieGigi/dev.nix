@@ -103,6 +103,53 @@ else
   echo "  note     no neotest adapter for \"$LANG\" (fine if the language has no runner)"
 fi
 
+# 5. Load that adapter for real. Step 4 only proves the require() call is
+#    present in the generated config; it says nothing about whether the adapter
+#    works. performance.combinePlugins merges plugin directories and only keeps
+#    the standard runtime subdirectories, so a root-level file such as
+#    neotest-python's neotest.py disappears -- with no error in the overlay and
+#    no error from `nix build`. This probe loads the adapter's base module and
+#    resolves the script path it shells out to.
+ADAPTER_PROBE="$(mktemp)"
+trap 'rm -f "$ADAPTER_PROBE"' EXIT
+cat > "$ADAPTER_PROBE" <<'LUA'
+vim.api.nvim_exec_autocmds("VimEnter", {})
+local lang = vim.env.NIXVIM_CHECK_LANG
+local mod = "neotest-" .. lang .. ".base"
+local ok, base = pcall(require, mod)
+if not ok then
+  io.stdout:write("NOLOAD\t" .. tostring(base) .. "\n")
+elseif type(base) ~= "table" or type(base.get_script_path) ~= "function" then
+  io.stdout:write("NOAPI\t" .. mod .. " exposes no get_script_path\n")
+else
+  local called, path = pcall(base.get_script_path)
+  if not called then
+    io.stdout:write("BROKEN\t" .. tostring(path) .. "\n")
+  elseif type(path) ~= "string" or vim.fn.filereadable(path) ~= 1 then
+    io.stdout:write("UNREADABLE\t" .. tostring(path) .. "\n")
+  else
+    io.stdout:write("OK\t" .. path .. "\n")
+  end
+end
+LUA
+# `nvim -l` does not load the nixvim init, so the plugin has to be loaded by
+# `-c 'luafile ...'` instead. `|| true` for the same reason as the build above.
+ADAPTER_RESULT="$(NIXVIM_CHECK_LANG="$LANG" "$OUT/bin/nvim" --headless \
+  -c "luafile $ADAPTER_PROBE" -c 'qa!' 2>&1 || true)"
+case "$ADAPTER_RESULT" in
+OK*)
+  pass "the neotest adapter resolves a readable script path"
+  ;;
+BROKEN* | UNREADABLE*)
+  fail "the neotest adapter cannot reach its script -- ${ADAPTER_RESULT}"
+  ;;
+*)
+  # Another adapter, or no adapter at all. Not a failure: this probe only knows
+  # how to introspect adapters that expose base.get_script_path.
+  echo "  note     could not probe the neotest adapter -- ${ADAPTER_RESULT}"
+  ;;
+esac
+
 echo "==> formatting"
 # `nix fmt` is unusable in this repo, so call alejandra with explicit paths.
 if nix run nixpkgs#alejandra -- --check "languages/$LANG.nix" flake.nix > /dev/null 2>&1; then
