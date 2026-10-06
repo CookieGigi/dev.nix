@@ -656,26 +656,73 @@ in `nixvim-language/SKILL.md` as a gotcha.
 Also: `packages.prefix = [pythonEnv]` already bakes pytest into the nvim wrapper
 PATH, so the devShell's pytest entry is only for your interactive shell.
 
-### B3. ruff settings belong in the template — `[ ]`
+### B3. ruff settings belong in the template — `[-]` declined; both halves were dead config
 
-`hello-python/pyproject.toml` has `[tool.ruff] line-length = 88` and
-`[tool.ruff.lint] select = ["E","F","I","UP","B"]`, but nothing keeps basedpyright
-and ruff in agreement.
+Checked against ruff **0.16.8** (`/nix/store/n67r0lpnvh89s3mbgnys5fcrl131prrf-ruff-0.16.8`)
+and basedpyright **1.39.8**
+(`/nix/store/2fcpdxj79s6d7drxjxq1x9f0yq5zapdm-basedpyright-1.39.8`), both run over a
+copy of `hello-python/` in `/tmp/opencode/b3`. Nothing changed.
 
-- [ ] Add the pyright-facing half so the two agree by default:
-      ```toml
-      [tool.ruff.lint.isort]
-      known-first-party = ["hello"]
+**`known-first-party = ["hello"]` — already the default.** ruff's `src` defaults to
+`[".", "src"]`, so `hello` under `src/` is inferred as first-party without help.
+Probe: a module importing `os`, then `from hello.greet import greet`, then `pytest`
+is rewritten by `ruff check --select I --diff` with `hello` in its own section
+after the third-party block. With and without `known-first-party = ["hello"]` the
+diff output is **byte-identical** (`diff` exits 0).
 
-      [tool.basedpyright]
-      # same include set pytest uses
-      include = ["src", "tests"]
-      ```
-- [ ] Decide `line-length` vs `[tool.basedpyright]`: basedpyright reads
-      `line-length` from the `[tool.ruff]` section automatically, so do **not**
-      duplicate it under `[tool.basedpyright]`.
-- [ ] Extend `select` deliberately once you know what you want. `B` (bugbear) is
-      on; `ANN`, `D`, `I00`, `PLR`, `SIM`, `T20` are the usual next picks.
+**`[tool.basedpyright] include = ["src", "tests"]` — a no-op here, and a footgun.**
+basedpyright's default file walk already covers exactly those files:
+
+| Config | filesAnalyzed | errors | warnings |
+| --- | --- | --- | --- |
+| current (no `[tool.basedpyright]`) | 4 | 1 | 2 |
+| `include = ["src", "tests"]` | 4 | 1 | 2 |
+| `include = ["src"]` | 3 | 1 | 2 |
+
+So the option *does* work (row 3 proves it) — it just already matches the default,
+and it would silently stop checking any directory added later.
+
+**The `line-length` claim is false.** basedpyright has no line-length concept at
+all in this version. Probe: each of these is rejected on stderr with
+`Config contains unrecognized setting "<name>"`, and the bundled
+`dist/pyright-langserver.js` contains **0** occurrences of `ruff`, `lineLength`
+or `line-length`, and no `report*` rule mentioning length (`TooLong` → 0 matches
+across the full `report*` list):
+
+```toml
+[tool.basedpyright]
+lineLength = 100        # unrecognized setting "lineLength"
+line-length = 100       # unrecognized setting "line-length"
+reportLineTooLong = true # unrecognized setting "reportLineTooLong"
+```
+
+A 72-character line produced no diagnostic under any of them. So basedpyright
+cannot read `[tool.ruff] line-length` — the advice not to duplicate it is right,
+but for the opposite reason: there is nothing to duplicate. `[tool.ruff]
+line-length = 88` stays the single source of truth, for ruff and the formatter.
+
+**`I00` is not a rule.** ruff accepts it silently, with no warning, and it does
+nothing — the selector is `I` (already selected), whose diagnostic is `I001`.
+Another instance of this repo's recurring "accepted, does nothing" theme.
+
+**`select` left at `["E","F","I","UP","B"]`.** Measured cost of each candidate,
+current baseline being 1 finding (`F841` on the deliberate `unused_value`):
+
+| Added | New findings | Notes |
+| --- | --- | --- |
+| `ANN` | 0 | the fixture is fully annotated |
+| `PLR` | 0 | |
+| `SIM` | 0 | |
+| `I` (`I00`) | 0 | already selected |
+| `T20` | 1 | `T201` on the `print` in `src/main.py`; auto-fixable behind `--unsafe-fixes` |
+| `D` | 8 | 6 × `D103` (the six test functions), `D100` (`src/main.py`), `D104` (`__init__.py`); also emits two `incompatible rules` warnings about D203/D211 and D212/D213 |
+| `ALL` | 24 | adds 6 × `S101` (asserts in tests), 4 × `CPY001` missing-copyright-notice, `INP001` implicit-namespace-package, `ARG001`, `W292` |
+
+**The one real overlap, which is not a config problem.** ruff `F841` and basedpyright
+`reportUnusedVariable` both fire on `src/hello/greet.py:25`, so that line shows two
+diagnostics for the same defect. basedpyright additionally reports
+`reportUnusedParameter` at `greet.py:18`, which ruff would only catch via `ARG`
+(not selected). Nothing to configure — both tools are doing their job.
 
 ### B4. LSP conveniences — `[ ]`
 
