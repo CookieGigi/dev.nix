@@ -662,26 +662,64 @@ interactive shell in your workflow.
 
 Carried over from the original audit; still open.
 
-### C1. `nixvim-keymaps/SKILL.md` — introspection advice is wrong — `[ ]`
+### C1. `nixvim-keymaps/SKILL.md` — introspection advice is wrong — `[x]` fixed
 
-- [ ] Remove the implication that group labels can be verified via
-      `Mappings.get` / `Mappings.register`. Neither exists in which-key 3.17.0.
-      `lua/which-key/mappings.lua` exposes only `notifs`, `notify`, `fields`,
-      `_parse`, `add`, `create`, `parse`.
-- [ ] Document the approach that actually works, verified in this session:
-      1. build the package, dump `init.lua` with `nixvim-print-init`
-      2. extract the `spec = {` table
-      3. `Mappings.parse(spec, { create = true })`
-      4. for the node tree, load the *whole* init, fire `VimEnter`, then
-         `require("which-key.buf").get({ mode = "n" }).tree.root._children`
-      5. **keys are normalised** — `<leader>x` is stored under `"<Space>"`, not
-         `"<leader>x"` or `" x"`. `root:find("<leader>t")` returns `nil` and will
-         make you think a label is broken when it is not.
-- [ ] Fix the group-label section per A2: a missing `action = ""` does **not**
-      break the label, it only omits the no-op prefix mapping.
-- [ ] Note that `Mappings.parse(spec, { create = true })` **mutates and empties**
-      `spec` (verified: `#spec` goes 8 → 0). Snapshot the `lhs` values before
-      calling it or your verification loop silently iterates nothing.
+Four of the four sub-tasks turned out to be either already satisfied or wrong
+about the API. Re-verified against the installed which-key
+`3.17.0-unstable-2025-10-28` on the real `.#python` config.
+
+- [x] Remove the implication that group labels can be verified via
+      `Mappings.get` / `Mappings.register`. **Already absent** — neither string
+      appears in `SKILL.md`. Confirmed they never existed:
+      `Mappings.get = nil`, `Mappings.register = nil`.
+      The full export list, which the original finding got slightly wrong:
+
+      ```
+      VERSION  _parse  add  create  error  expect  fields  log  notifs  notify  parse  warn
+      ```
+
+      It had listed only `notifs notify fields _parse add create parse` and
+      omitted `VERSION`, `error`, `expect` and `log`.
+- [x] Document the approach that actually works. **Done**, but the recipe the
+      finding gave is wrong in three places; see the corrections below.
+- [x] Fix the group-label section per A2. **Done in `a9968b3`, and again in
+      `9b6482b`** — the rule is now stated as "the spec entry alone is what
+      renders the label", in both `SKILL.md` and the repo root `AGENTS.md`.
+- [x] Note that `parse` drains the spec. **Confirmed**: `#spec` goes 9 → 0
+      while `parse` still returns 9 mappings. Snapshot `lhs` first.
+
+#### Three corrections to the recipe the finding claimed was "verified in this session"
+
+1. **`require("which-key.buf").get({ mode = "n" }).tree.root._children` does not
+   work.** It throws
+
+   ```
+   buf.lua:69: attempt to index field 'modes' (a nil value)
+   ```
+
+   because `Config.triggers.modes` is `nil` — even in a fully loaded config where
+   `require("which-key").did_setup` is `true`. `require("which-key.config").get`
+   does not exist either (`pcall` → `attempt to call a nil value`). The whole
+   `which-key.buf` module loads fine (`Buf bufs cleanup clear get`), so this is a
+   `Config.triggers` initialisation problem, not a missing module.
+2. **Keys are *not* normalised on the route that works.** `Mappings.parse(spec)`
+   returns `lhs` verbatim: `<leader>s` comes back as `"<leader>s"`, not `" s"`
+   and not `"<Space>"`. The finding's "`root:find("<leader>t")` returns `nil`"
+   warning is about the tree route, which does not work, so it is untestable
+   advice.
+3. **`require("which-key")` has no `config` and no `Mappings`.** Public exports
+   are `add did_setup register setup show _queue`. The internal module is
+   `which-key.mappings`, which is what `check_which_key_spec.sh` already uses.
+
+Also corrected: `Mappings.create(m)` is the keymap setter
+(`assert(m.lhs)` / `assert(m.mode)` / `assert(m.rhs)` then `vim.keymap.set`),
+not a tree builder — passing a raw spec entry fails with `Missing lhs`. That is
+the most likely reason a node-tree recipe never worked.
+
+The one accurate part of the original finding is still there: reading
+`Mappings.notifs` in a plain headless run reports zero for a broken spec because
+the parse is lazy. `check_which_key_spec.sh` forces the parse, which is why it
+is the only reliable headless check.
 
 ### C2. `check_which_key_spec.sh` leaks a temp file — `[ ]`
 

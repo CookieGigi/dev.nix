@@ -59,37 +59,63 @@ kept deliberately.
 
 To check this yourself, note that `require("which-key")` exports only `add
 did_setup register setup show _queue` — there is no `which-key.config` and no
-`which-key.Mappings`. The internal module is `which-key.mappings`, and it has to
-be handed the spec explicitly: `Mappings.parse()` with no argument throws
-`attempt to index local 'spec' (a nil value)`. So extract the spec from the
-generated `init.lua` the way `check_which_key_spec.sh` does, then parse it:
+`which-key.Mappings`. The internal module is `which-key.mappings`. It exports:
+
+```
+VERSION  _parse  add  create  error  expect  fields  log  notifs  notify  parse  warn
+```
+
+There is **no `Mappings.get`** and **no `Mappings.register`**, and `Config.get`
+does not exist either. Anything that suggests otherwise is wrong; do not try to
+walk the live node tree through them.
+
+Two traps in the one route that does work. `Mappings.parse()` with no argument
+throws `attempt to index local 'spec' (a nil value)`, so the spec has to be
+extracted from the generated `init.lua` and passed in. And
+`Mappings.parse(spec, { create = true })` **drains the spec**: it returns the
+parsed mappings but leaves `#spec == 0` behind, so snapshot the `lhs` values
+before calling it or a verification loop silently iterates nothing.
 
 ```lua
 local M = require("which-key.mappings")
 local spec = assert(loadfile("/tmp/nixvim-keymaps-spec.lua"))()  -- from the check script
+local before = vim.tbl_map(function(s) return s.lhs or s[1] end, spec)
 local list = M.parse(spec)
--- list entries carry lhs (with <leader> normalised to a space), mode, desc, group
+-- list entries carry lhs, mode, desc, group; #list is what you asked for
 ```
 
 `Mappings.create(m)` is the *keymap setter* (`assert(m.lhs)`, `assert(m.mode)`,
 `assert(m.rhs)`, then `vim.keymap.set`), not a tree builder — passing it a raw
 spec entry fails with `Missing lhs`.
 
+`parse` returns `lhs` **verbatim**: a `<leader>s` entry comes back as `"<leader>s"`,
+not `" s"` and not `"<Space>"`. Match on the spec form.
+
+The node-tree route — load the whole init, fire `VimEnter`, then
+`require("which-key.buf").get({ mode = "n" }).tree.root._children` — **does not
+work**. It throws `buf.lua:69: attempt to index field 'modes' (a nil value)`,
+because `Config.triggers.modes` is nil in a real loaded config even though
+`require("which-key").did_setup` is `true`. Don't reach for it; the spec-extract
+route is the reliable one.
+
 On `.#python`, the nine spec entries alone produce:
 
 ```
-parsed mappings = 9, notifs = 0
-  <Space>c  group=true  desc=Code          <Space>g  group=true  desc=Git
-  <Space>d  group=true  desc=Diagnostic    <Space>n  group=true  desc=New
-  <Space>f  group=true  desc=Find          <Space>s  group=true  desc=Show
-  <Space>t  group=true  desc=Test          <Space>x  group=true  desc=Close
-bare-prefix maparg, normal mode:
-  <Space>n  UNDEFINED                      <Space>x  UNDEFINED
-  <Space>d  mapped -> rhs="" desc="Diagnostic"
-  <Space>g  mapped -> rhs="" desc="Git"
+lhs="g"          group=true  desc=Go to       mode="n"
+lhs="<leader>s"  group=true  desc=Show        mode="n"
+lhs="<leader>f"  group=true  desc=Find        mode="n"
+lhs="<leader>g"  group=true  desc=Git         mode="n"
+lhs="<leader>c"  group=true  desc=Code        mode="n"
+lhs="<leader>d"  group=true  desc=Diagnostic  mode="n"
+lhs="<leader>t"  group=true  desc=Test        mode="n"
+lhs="<leader>n"  group=true  desc=New         mode="n"
+lhs="<leader>x"  group=true  desc=Close       mode="n"
 ```
 
-`<leader>n` and `<leader>x` are `UNDEFINED` as mappings and still `group=true`.
+All nine are groups and `#notifs == 0`. Cross-checked against the live keymaps,
+`<leader>s f c t n x` are `maparg`-`UNDEFINED` as mappings and `<leader>d` and
+`<leader>g` are the only two mapped to `rhs = ""` — yet all nine are `group=true`.
+That is the whole point: the spec entry is the label.
 
 If you add a no-op prefix mapping, it belongs in the module that owns the group's
 bindings — never in `which-keys.nix`, which holds only the spec.
