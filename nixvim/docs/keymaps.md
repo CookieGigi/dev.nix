@@ -40,7 +40,26 @@ Neovim already maps `]d` and `[d` to next and previous diagnostic, and `<C-w>d` 
 | Toggle inlay hints in current buffer | `"<cmd>lua vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled({ bufnr = 0 }), { bufnr = 0 })<CR>"` |
 | Restart LSP clients attached to current buffer | `"<cmd>lsp restart<CR>"` |
 
-Neovim already maps `K` to hover, `grn` to rename, `grr` to references, `gra` to code actions, `gO` to document symbols, and `grx` to run a code lens. LSP actions require an attached server that supports the corresponding feature; this config enables `nil_ls` for Nix files.
+Neovim already maps `grn` to rename, `grr` to references, `gra` to code actions, `gO` to document symbols, and `grx` to run a code lens. It does **not** map `K` to hover on 0.12.5 — `K` is unmapped here, so hover is only reachable via `<leader>sd`. LSP actions require an attached server that supports the corresponding feature; this config enables `nil_ls` for Nix files.
+
+### Keys
+
+| Key | Action | Nixvim `action` |
+| --- | --- | --- |
+| `gd` | Go to definition | `"<cmd>lua vim.lsp.buf.definition()<CR>"` |
+| `gD` | Go to declaration | `"<cmd>lua vim.lsp.buf.declaration()<CR>"` |
+| `gi` | Go to implementation | `"<cmd>lua vim.lsp.buf.implementation()<CR>"` |
+| `gI` | Go to type definition | `"<cmd>lua vim.lsp.buf.type_definition()<CR>"` |
+| `gr` | Find references (location list) | `"<cmd>lua vim.lsp.buf.references()<CR>"` |
+| `<leader>sd` | Show hover documentation | `"<cmd>lua vim.lsp.buf.hover()<CR>"` |
+| `<leader>ss` | Show signature help | `"<cmd>lua vim.lsp.buf.signature_help()<CR>"` |
+| `<leader>fr` | Find references (picker) | `"<cmd>lua Snacks.picker.lsp_references()<CR>"` |
+| `<leader>cr` | Rename symbol | `"<cmd>lua vim.lsp.buf.rename()<CR>"` |
+
+`gr` was a Vim default mapping and Neovim dropped it in 0.11, so re-using it
+costs nothing. It and `<leader>fr` are deliberately different: `gr` fills the
+location list, `<leader>fr` opens the picker over the same reference set. `grr`
+also still does references, as a Lua default mapping.
 
 ## Plugin keymaps
 

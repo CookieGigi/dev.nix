@@ -29,6 +29,15 @@ _: {
       options.desc = "Type";
       action = "<cmd>lua vim.lsp.buf.type_definition()<CR>";
     }
+    # `gr` was a Vim default mapping and Neovim dropped it in 0.11, so it is
+    # free to re-use. It opens the plain location list, where `<leader>fr` opens
+    # the picker over the same set -- the two are deliberately different.
+    {
+      key = "gr";
+      mode = "n";
+      options.desc = "References (location list)";
+      action = "<cmd>lua vim.lsp.buf.references()<CR>";
+    }
 
     {
       key = "<leader>sd";

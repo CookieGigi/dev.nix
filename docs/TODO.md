@@ -397,86 +397,92 @@ flake.nix languages config` → clean.
 
 ---
 
-### A7. Recommended keymaps — `[ ]`
+### A7. Recommended keymaps — `[~]` verified, one adopted
 
-**Nothing below is bound today.** Grounded in what you already have installed
-(snacks 2.31.0 exposes `picker`, `explorer`, `lazygit`, `notifier`, `git`,
-`gitbrowse`, `image`, `indent`, `quickfile`, `rename`, `scope`, `terminal`,
-`zen`, `words`, `dashboard`, `bigfile`, `bufdelete`, `scroll`, `dim`, `toggle`,
-`input`, `scratch`).
+Every entry was checked against snacks **2.31.0** source (`M.version` at
+`lua/snacks/init.lua:15`, read out of the built `.#python` vim-pack-dir) and against
+`maparg` on the real nvim **0.12.5** wrapper. **Roughly half the table would have
+failed at runtime.** The original text is kept below in the "was claimed" tables so
+the correction is auditable; do not act on anything in them.
 
-**`<leader>` has no root label.** Add one in `which-keys.nix` + `action = ""` so
-`<leader>?` shows the top-level map.
+#### Wrong API calls — all of these fail or are wrong
 
-#### Missing whole prefixes — highest value first
+| Was claimed | Reality | Evidence |
+| --- | --- | --- |
+| `Snacks.xo.toggle` (dark/light) | **no `xo` module exists** | no `lua/snacks/xo*`; `toggle.lua` has no background/colour-scheme toggle either |
+| `Snacks.git.log_file` | `Snacks.lazygit.log_file` | `lua/snacks/lazygit.lua:219`; `git.lua` only exports `get_root`, `blame_line` |
+| `Snacks.git.config` | **does not exist** | `git.lua` is 2 functions |
+| `Snacks.picker.last` | **does not exist** | `picker/init.lua` exports only `pick select setup health get resume`; `last` is a *local* in `picker/resume.lua:69` |
+| `Snacks.picker.cmdline` | **no such picker source** | sources are `buffers diagnostics diff explorer files gh git grep help icons lazy lines lsp meta proc qf recent scratch snacks system treesitter vim` |
+| `Snacks.picker.words` | **no `words` source** | `Snacks.words` is a standalone scope: `jump enable disable clear update get` |
+| `Snacks.zen.toggle` | `Snacks.zen.zen()` | `lua/snacks/zen.lua:105` (`Snacks.toggle.zen` also exists) |
+| `Snacks.notifier.info` | `Snacks.notify.info` | `notify.lua` has `warn info error`; `notifier.lua` has `notify hide get_history show_history health` |
+| `Snacks.gitbrowse.toggle` | `Snacks.gitbrowse.open` | `gitbrowse.lua:142` |
+| `Snacks.explorer.toggle` | `Snacks.explorer.open` / `.reveal` | `explorer/init.lua` exports `setup open reveal health`; there is no `explorer_toggle` action either |
+| `commands.userCommands` | the option is **top-level `userCommands`** | `modules/commands.nix:71`, and it is `attrsOf`, not a list |
 
-| Prefix | Label | Binds | Source |
-|---|---|---|---|
-| `<leader>l` | LSP | `<leader>lr` restart · `<leader>ls` start · `<leader>lx` stop | see note below |
-| `<leader>w` | Window | `<leader>wh/j/k/l` move · `<leader>wc` close · `<leader>wo` only · `<leader>wm` zoom · `<leader>wr` rotate · `<leader>w=` balance · `<leader>w-` max height | hand-written. `modules/keymaps.nix` only exposes the generic `keymaps` / `keymapsOnEvents` options — there is **no** `window-picker` preset and **no** `lazyload.plugins.window-picker` (verified: the string does not exist anywhere in the nixvim source) |
-| `<leader>b` | Buffer | `<leader>bb` `Snacks.picker.buffers` · `<leader>bl` buffers of last cwd · `<leader>bd` `Snacks.bufdelete` | snacks |
-| `<leader>q` | Quit | `<leader>qw` · `<leader>qa` · `<leader>qq` (confirm) | `commands.userCommands` |
+#### Wrong premises — nothing to do
 
-**Note on `lsp.keymaps`:** it is `lsp.keymaps = [ ]` by default — there is **no**
-preset to flip on. Setting it non-empty replaces the list wholesale, so you must
-write the entries yourself. `modules/lsp/keymaps.nix` only shows them in its
-`example`, which is documentation, not a default. The three commands are stock
-Neovim (`:LspRestart`, `:LspStart`, `:LspStop`) wrapped as `<CMD>…<Enter>`.
-Do **not** copy the `telescope.builtin.lsp_definitions` / `Lspsaga` lines from
-that example — you have neither plugin, and they would shadow your `gd`/`K`.
+- "**`<leader>` has no root label. Add one in `which-keys.nix` + `action = ""`.**"
+  Already satisfied and built on the disproven A2 premise. `which-keys.nix:3-5`
+  already registers the `<leader>` trigger for modes `["n" "v"]`, `<leader>?`
+  already calls `require('which-key').show()` (`which-keys.nix:72`), and
+  `action = ""` is not what renders a label (see A2).
+- "nixvim's `lsp.keymaps.telescope` defaults would shadow your `gd`/**`K`**".
+  `K` is **unmapped** on 0.12.5 in this config — verified with `maparg`. Only
+  `gd` is real, and it is an explicit mapping in `config/lsp.nix:9`.
+- "`<leader>fr` … consider `<leader>fg` staying git grep and moving references to
+  `<leader>lr`". `<leader>fg` **already** is git grep (`config/plugins/snacks.nix:29`),
+  so there is no conflict to resolve.
+- "`nixvim-languages/SKILL.md` … `<leader>ff`" — `<leader>ff` and `<leader>fg` already
+  exist (`config/plugins/snacks.nix:23`, `:29`); the audit never mentioned either.
 
-#### Missing high-value individual binds
+#### Verified correct
 
-| Key | Action | Source |
-|---|---|---|
-| `<leader>fh` | `Snacks.picker.files({hidden=true})` | snacks |
-| `<leader>fb` | `Snacks.picker.buffers` | snacks |
-| `<leader>fw` | `Snacks.picker.words` | snacks |
-| `<leader>fr` | already bound to `lsp_references` — consider `<leader>fg` staying git grep and moving references to `<leader>lr` | — |
-| `<leader>rn` | `Snacks.rename` (project-wide rename) | snacks |
-| `<leader>ch` | `Snacks.gitbrowse` line blame | snacks |
-| `<leader>cf` | **already** `conform` — leave | — |
-| `<leader>cv` | `Snacks.picker.buffers(…){ layout = "vscode" }` / or `Snacks.scratch` | snacks |
-| `<leader>tn` | `Snacks.notifier.info` — show last test run without `open_on_run` | snacks |
-| `<leader>zn` | `Snacks.zen.toggle` | snacks |
-| `<leader>zx` | `Snacks.xo.toggle` (dark/light) | snacks |
-| `<leader>zi` | `Snacks.image` preview toggle | snacks |
-| `<leader>e` | `Snacks.explorer.toggle` | snacks |
-| `<leader>gg` | **already** lazygit | — |
-| `<leader>gl` | `Snacks.git.log_file` | snacks |
-| `<leader>gb` | `Snacks.git.blame_line` | snacks |
-| `<leader>gc` | `Snacks.git.config` | snacks |
-| `<leader>pu` | `Snacks.picker.resume` | snacks |
-| `<leader>pc` | `Snacks.picker.cmdline` | snacks |
-| `<leader>p?` | `Snacks.picker.last` | snacks |
+- `lsp.keymaps` really is `default = [ ]` (`modules/lsp/keymaps.nix:43`) — no preset to
+  flip on, and a non-empty value replaces the list wholesale.
+- `Snacks.picker.lsp_references` is real (`picker/config/sources.lua:721`), so
+  `<leader>fr` is valid.
+- `maparg` on the built `.#python`: `gr` **UNMAPPED** (the 0.11 removal is real);
+  `]d [d gcc gra grn grr gO grx [q ]q <C-w>d` all mapped, so do not rebind them;
+  `]f [f ]c [c` unmapped; `<leader>dq` unmapped. Already-bound and correctly
+  flagged as such: `<leader>gg` (lazygit), `<leader>cf` (conform), `<leader>dt`
+  (toggle diagnostics), `db`/`dg`.
+- `Snacks.rename`, `Snacks.bufdelete.delete`, `Snacks.scratch.open` all exist.
 
-#### Missing motions worth having
+#### Adopted
 
-`nvim 0.12.5` already ships `]d`, `[d`, `<C-w>d`, `gcc`, `gra`, `grn`, `grr`,
-`gO`, `grx` as Lua default mappings, so **you do not need** to bind those.
-Missing entirely:
+- [x] **`gr` → `vim.lsp.buf.references()`**, added to `config/lsp.nix` next to the
+      other `g`-prefixed jumps. `gr` was a Vim default and Neovim dropped it in
+      0.11, so the key is free. Verified on the rebuilt `.#python`
+      (`/nix/store/frjc7mlqmnzy8mcf33gpxb3fsmhhd0i3-nixvim`):
+      `gr rhs=<cmd>lua vim.lsp.buf.references()<CR> desc=References (location list)`,
+      with `grr` untouched. `nixvim/docs/keymaps.md` gained a Keys table and its
+      "Neovim already maps `K` to hover" claim was corrected — `K` is not mapped.
 
-| Key | Action | Source |
-|---|---|---|
-| `gr` | `vim.lsp.buf.references()` — 0.11+ removed the old `gr`, so re-add under `<leader>l` or `gr`. Verified: `maparg("gr")` is empty on 0.12.5. You already have `<leader>fr`. | you already have `<leader>fr` |
-| `<leader>dq` | diagnostic quickfix — you have `db`/`dg`, this is the one you are missing | — |
-| `<leader>dt` | **already** toggle diagnostics | — |
-| `]f` / `[f` / `]c` / `[c` | treesitter object motions | nvim-treesitter has no textobject keymaps enabled; `nvim-treesitter.configs` only gives highlight + indent |
-| `<leader>ma` / `<leader>mi` | set/clear `a` and `i` text objects (needs `nvim-treesitter/textobjects`) | — |
-| `<leader>y` | yank to `+` and `"0` register | — |
-| `<leader>.` | `changelog` / file info via `Snacks.image`? (pick your own) | — |
+#### Deferred — real APIs, still undecided
 
-**Already mapped, do not rebind:** `[q` → `:cprevious`, `]q` → `:cnext` (both are
-real Lua default mappings on 0.12.5 — verified via `maparg`), plus `]d`, `[d`,
-`<C-w>d`, `gcc`, `gra`, `grn`, `grr`, `gO`, `grx`.
+None of these were implemented; they are here because the audit's version of them
+was unusable and the working replacement had not been written down.
 
-#### Things to skip
+| Prefix / key | Action | Verified API |
+| --- | --- | --- |
+| `<leader>l` | LSP group: `lr` restart · `ls` start · `lx` stop | stock `:LspRestart` / `:LspStart` / `:LspStop` |
+| `<leader>w` | Window group: `wh j k l` move · `wc` close · `wo` only · `wm` zoom · `wr` rotate · `w=` balance · `w-` max height | hand-written; no nixvim preset and no `window-picker` plugin exists |
+| `<leader>b` | Buffer group: `bb` buffers · `bl` last cwd · `bd` delete | `Snacks.picker.buffers` / `.resume` / `Snacks.bufdelete.delete` |
+| `<leader>dq` | diagnostics → quickfix | `vim.diagnostic.setqflist` |
+| `<leader>fh` `<leader>fb` `<leader>pu` | files (hidden) · buffers · picker resume | `Snacks.picker.files({hidden=true})` · `.buffers` · `Snacks.picker.resume` |
+| `<leader>rn` `<leader>ch` | rename · blame/remote | `Snacks.rename` · `Snacks.gitbrowse.open` |
+| `<leader>gb` `<leader>gl` | blame line · file log | `Snacks.git.blame_line` · `Snacks.lazygit.log_file` |
+| `<leader>zn` `<leader>tn` `<leader>e` `<leader>cv` | zen · notify info · explorer · scratch | `Snacks.zen.zen` · `Snacks.notify.info` · `Snacks.explorer.open` · `Snacks.scratch.open` |
+| `]f` `[f` `]c` `[c` | treesitter object motions | unmapped; needs `nvim-treesitter` textobjects or nvim 0.12's built-ins |
 
-- `telescope.*` bindings — nixvim's `lsp.keymaps.telescope` defaults would
-  shadow your `gd`/`K` with `telescope.builtin.lsp_definitions`. You have snacks.
-- `LazyGit` group beyond `gg` until you actually use `Snacks.git`.
-- A `<leader>` → `mini.*` layer. You have no mini plugins.
+#### Things to skip — still correct
 
+- `telescope.*` bindings — you have snacks, and nixvim's telescope defaults would
+  shadow `gd`.
+- A `<leader>` → `mini.*` layer. The only mini plugin enabled is `mini.snippets`,
+  whose own mappings are already documented under A1.
 ---
 
 ### A8. `keymap.nix` `<leader>xt` description is wrong — `[x]` fixed
