@@ -202,39 +202,140 @@ returns nothing. `.#base`, `.#nix`, `.#python` build; `alejandra --check` clean.
 
 ---
 
-### A6. What is "unused"? — the untouched nixvim modules — `[ ]`
+### A6. What is "unused"? — the untouched nixvim modules — `[~]`
 
-Your `nixvim/config/default.nix` imports only `opts`, `colorscheme`, `lsp`,
-`diagnostic`, `keymaps`, `plugins`. Nixvim also ships these modules, none of which
-your config references:
+> **This section was a near-total rewrite.** Every row was re-checked against the
+> pinned nixvim source (`4571c7a95787165cc7102d417a0fe4519bf6a995`, evaluated with
+> `nixvim.lib.evalNixvim`) and against live `nvim --headless` runs of the built
+> packages. The original framing was wrong: **nixvim imports all of these modules
+> unconditionally** (`modules/default.nix` pulls in `./autocmd.nix ./clipboard.nix
+> ./commands.nix ./doc.nix ./editorconfig.nix ./files.nix ./filetype.nix
+> ./highlights.nix ./lazyload.nix ./output.nix ./performance.nix …`). Every
+> namespace below always *exists*; the only true statement is that the config
+> sets nothing in it. Four rows named options that do not exist at all.
 
-| Module | Option it exposes | What it would buy you | Worth it? |
+#### Options that were named wrongly
+
+| Original row | Reality |
+|---|---|
+| `output.*` | **No `output` namespace exists.** `modules/output.nix` defines top-level `env`, `extraPlugins`, `extraPackages`, `extraPackagesAfter`, `extraPython3Packages`, `extraConfigLua{,Pre,Post}`, `extraConfigVim`, `type`, `path`, `content`, `extraLuaPackages`, plus `assertions`. There is no message/warning suppression anywhere in nixvim. |
+| `highlights.*` | **No `highlights` option.** `modules/highlights.nix` exposes top-level `highlight` (an `attrsOf highlight`), `highlightOverride`, and `match`. |
+| `doc.enableMan` | Top-level **`enableMan`** (`modules/doc.nix:8`). |
+| `files.extraFiles` | Top-level **`extraFiles`** (`modules/files.nix:84`). |
+| `performance` row | Claimed "you are byte-compiling your own `init.lua` but not your plugins". **False.** `performance.byteCompileLua.enable` is a `mkEnableOption`, so it defaults to `false`, and every consumer gates on it (`top-level/output.nix:311`/`:394`/`:221`, `top-level/plugins/default.nix:34`/`:40`, `files.nix:9`). Nothing at all was being byte-compiled — not `init.lua`, not the plugins. The row also omitted `performance.combinePlugins`, the bigger lever. |
+| `highlights` verdict | "**High** — see A7 note" is a **dangling cross-reference**: A7 contains no highlights note. |
+
+#### Corrected table
+
+| Module | Real option | Current value | Verdict |
 |---|---|---|---|
-| `autocmd` | `autoGroups`, `autoCmd` | Declarative augroups instead of hand-written `vim.api.nvim_create_autocmd` inside plugin options. You currently use `plugins.lint.autoCmd`, which is a *plugin submodule* option, not this namespace. | Low. The plugin-level option is already ergonomic. |
-| `commands` | `userCommands` | Declarative `nvim_create_user_command`. Useful for project scaffolding commands, session commands. | Medium if you add session management (see A7). |
-| `editorconfig` | `editorconfig.enable` (**default `true`**), `.properties` | Honours `.editorconfig` per buffer — indent width, trim trailing whitespace, final newline. Your `opts.nix` hardcodes `tabstop/shiftwidth = 2`. | **High** if you ever open a non-Nix project with its own `.editorconfig`. Currently on by default and doing nothing because you have none. |
-| `filetype` | `filetype.detect`, `.extensions`, `.filetype`, `.highlight`, `.syntax` | Override ft detection / syntax / treesitter per pattern. Useful for `.nix` and template languages. | Low. |
-| `highlights` | `highlights` attrs | One place to tweak catppuccin without forking it. | **High** — see A7 note. |
-| `lazyload` | assertions only | Not an option; it *warns* if you enable any `lazyLoad` without `lz-n`. You have no lazy loading, so it is inert. | No. |
-| `performance` | `performance.byteCompileLua.{initLua,configs,plugins,nvimRuntime,luaLib}`, `.excludedPlugins` | `initLua` and `configs` are `default = true` (verified in `modules/performance.nix:39`); `plugins`, `nvimRuntime` and `luaLib` are `mkEnableOption`, so **`false`**. You are byte-compiling your own `init.lua` but not your plugins. Turning `plugins` on is the only part worth trying — it is the slow-startup lever. | Medium-low. Try `byteCompileLua.plugins.enable = true`, measure `:Lazy load`. |
-| `clipboard` | `clipboard.providers.*.enable` | Chooses gnu/wl-clipboard/pbcopy providers. Your wrapper already exports `wl-clipboard-2.3.0` on PATH. | No. |
-| `doc` | `enableMan` (default `flake.isDefined && !isDarwin`) | Installs `:h` man pages. **Already on.** | No. |
-| `files` | `files.extraFiles` | Injects extra files into the nvim package. | No. |
-| `output` | `output.*` (195 lines) | Message/warning suppression for eval. Useful to silence nixvim warnings you do not care about. | Low. |
+| `performance` | `byteCompileLua.{enable,initLua,configs,plugins,nvimRuntime,luaLib,excludedPlugins}`, `combinePlugins.{enable,pathsToLink,standalonePlugins}` | both `false` | **Adopted** — see below. |
+| `editorconfig` | `editorconfig.{enable,properties}` | `enable = true` (default) | **Nothing to do.** Builtin in Neovim 0.12; nixvim's module only sets `globals.editorconfig = false` when disabled and carries a `mkRemovedOptionModule` saying "editorconfig is now builtin, no plugin required". Live-verified: an `.editorconfig` with `[*.py] indent_size = 8` gave `sw=8 ts=8` for `.py` while `.nix` kept `sw=2`. Note `opts.nix` hardcodes `shiftwidth = 2` globally and editorconfig silently overrides it per buffer. |
+| `clipboard` | `clipboard.providers.{pbcopy,wl-copy,xclip,xsel}.enable`, `.register` | all `false` | **Nothing to do.** The module (59 lines) only adds `extraPackages` and sets `opts.clipboard` when `register != null`; it never sets `g:clipboard`, so Neovim autodetects `wl-copy`, which is already on PATH (`executable = 1`). |
+| `enableMan` | `enableMan` | `true` | Already on — man pages installed. |
+| `extraFiles` | `extraFiles` | `["queries/nix/injections.scm"]` | Already used, by `languages/nix.nix`. |
+| `lazyload` | assertions only | `lzN = false`, `lazyPlugins = []` | Inert by design: one assertion (`count < 2` on lazy providers) plus a `mkWarnings` if any `lazyLoad.enable` is set without `lz-n`. Note the assertion means nixvim permits **at most one** lazy provider. |
+| `filetype` | `filetype.{detect,extensions,filetype,highlight,syntax}` | `detect`/`filetype` both `null` | Low. Nothing needs overriding. |
+| `autoCmd` / `autoGroups` | `autoCmd`, `autoGroups` | `autoCmd` has **1** entry, `autoGroups` `[]` | Low. The single autocmd comes from `config/plugins/linter.nix:7` (`plugins.lint.autoCmd`) and lands in the global group since no augroup is declared. |
+| `highlight` / `highlightOverride` / `match` | top-level, not `highlights.*` | all `{}` | Left empty. There is nothing to override: `colorscheme.nix` sets catppuccin macchiato with `transparent_background` and no `customOverlays`. `highlightOverride` emits into `extraConfigLuaPost`, i.e. *after* the colorscheme, which is the hook to reach if a group ever needs changing. |
+| `userCommands` | `userCommands` | `[]` | Low, and gated on A7 — only worth adding for session commands if sessions land. |
+| `env`, `extraConfig*`, `extraPackages*`, `type`, `path`, `content` | top-level (formerly mislabelled `output.*`) | — | Escape hatches. `extraPackages = [ ripgrep ]` is already used in `config/default.nix`. |
 
-There is also **no `statusline`** in your config at all. Your generated plugin
-list is exactly:
+#### Plugin inventory (corrected)
+
+The original list was stale. `mini.snippets` plus its dependencies `plenary.nvim`,
+`nvim-nio` and `nvim-config` arrived with the A1 fix. The built vim-pack-dir
+contains **15** plugin directories:
 
 ```
-catppuccin  nvim-web-devicons  which-key  nvim-treesitter.configs
-snacks  neotest  neotest-python  lint  conform  blink-cmp  actions-preview
+actions-preview.nvim  blink.cmp  catppuccin-nvim  conform.nvim  mini.snippets
+neotest  neotest-python  nvim-config  nvim-lint  nvim-nio  nvim-treesitter
+nvim-treesitter-grammars  nvim-web-devicons  plenary.nvim  snacks.nvim
+which-key.nvim
 ```
 
-No statusline, no file explorer, no gitsigns, no telescope (snacks picker only),
-no trouble, no noice, no `mini.*`.
+Note `plenary.nvim`, `nvim-nio` and `nvim-config` are not configured directly —
+they are dependencies pulled in by nixvim's `mini-snippets` submodule. Still no
+statusline, no file explorer, no gitsigns, no telescope (snacks picker only), no
+trouble, no noice.
 
-Recommended order: `highlights` → `editorconfig` → `commands` (if sessions land) →
-ignore the rest.
+#### What was adopted
+
+`nixvim/config/performance.nix` (new, imported from `config/default.nix` after
+`colorscheme.nix`) enables both performance knobs:
+
+- **`byteCompileLua`** with `initLua`/`configs` on and `plugins`/`luaLib`/`nvimRuntime`
+  off. Verified: the wrapper's init file went from 15,366 bytes of text to a
+  10,475-byte LuaJIT bytecode blob (magic `1b 4c 4a`).
+- **`combinePlugins`**, which merges 15 pack directories into 4. Verified:
+  `vimplugin-plugin-pack` plus standalone `conform.nvim`, `nvim-config` and
+  `snacks.nvim`. `pack/*/start/` now holds 4 entries instead of 15.
+
+`combinePlugins` needs two `standalonePlugins` entries to build at all, and both
+failures are real `buildEnv` errors rather than warnings:
+
+```
+snacks.nvim   queries/lua/highlights.scm  == nvim-treesitter-grammars'
+conform.nvim  doc/recipes.md              == blink.cmp's
+```
+
+Two apparent collisions are **not** problems and must not be "fixed":
+`doc/tags` (nixvim runs `rm -vf doc/tags` per plugin in
+`modules/top-level/plugins/mk-plugin-pack.nix:20`, then `fixupPhase` regenerates a
+single 356-entry tags file for the merged pack), and
+`queries/nix/injections.scm` (`config.build.extraFiles` is force-added to
+`standalonePlugins` by `modules/top-level/files/default.nix:150`).
+
+#### Measured effect: essentially none
+
+Honest result — this config was already fast, and the two knobs do not help it.
+
+| Measurement | Baseline | With both knobs |
+|---|---|---|
+| `.#base` startup (median of 15) | 79.0ms | 79.2ms |
+| `.#python` startup (median of 15) | 74.1ms | 78.9ms |
+| `--startuptime` `loading packages` row | 1.85ms | 1.32ms |
+
+`loading packages` is the only phase these options touch, and it was already under
+2ms of an ~80ms startup. The bulk of startup is `require()` of plugin modules
+inside `vimrc` (`vim.lsp` 9.6ms, `neotest.consumers` 5.1ms, `vim.treesitter`
+4.4ms, `blink.cmp.sources.lib` 2.5ms), which neither knob affects. Pass-to-pass
+variance (±8ms) exceeds any effect size, so "no measurable change" is the only
+defensible claim. Both are kept because they are free once configured, and
+`combinePlugins` in particular stops the pack directory from growing one entry per
+plugin.
+
+#### Behavioural equivalence check
+
+Base and combined builds were diffed field-by-field under `--headless` and are
+identical: 14/14 plugin modules `require`-able, catppuccin applies
+(`background = dark`), treesitter resolves `python`/`nix`/`lua`/`bash` parsers,
+snippet loader returns 15 entries / 19 prefixes for python and 0 for nix,
+`<C-j>` insert mapping and `mapleader = " "` intact, which-key loaded, and
+`:help conform` / `which-key.nvim` / `mini.snippets` / `neotest` / `nvim-nio` /
+`lint` all resolve to the right file.
+
+Two pre-existing quirks surfaced, both **identical in baseline and combined**, so
+neither is caused by these changes:
+
+- `require("nvim-treesitter.configs")` fails. `nvim-treesitter` is enabled but its
+  `mainModule` is not reachable this way; treesitter highlighting still works
+  (`vim.b.ts_highlight` is `true` and the parser loads), because nvim 0.12 has
+  built-in treesitter support.
+- `:help blink-cmp` does not resolve even though `blink-cmp.txt` and 356 merged
+  tags are present; `nvim-treesitter`, `catppuccin`, `plenary` and
+  `nvim-web-devicons` likewise have no top-level tag. Pre-existing in both builds.
+
+#### Verification
+
+`nix build .#base .#nix .#python` all OK. `check_which_key_spec.sh python` → PASS
+(9 entries, notifs: 0). `check_group_icons.sh` → PASS (all 9 icons OK).
+`check_language.sh nix` and `check_language.sh python` → PASS. `alejandra --check
+flake.nix languages config` → clean.
+
+> **Note for whoever picks this up:** `performance.nix` had to be `git add`ed
+> before `nix build .#base` would even resolve — see the repo AGENTS.md rule about
+> flakes only seeing git-tracked files.
 
 ---
 

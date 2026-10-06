@@ -10,6 +10,7 @@
   imports = [
     ./opts.nix
     ./colorscheme.nix
+    ./performance.nix
     ./lsp.nix
     ./diagnostic.nix
     ./plugins
