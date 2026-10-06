@@ -14,10 +14,16 @@
 set -euo pipefail
 
 PKG="${1:-python}"
-NIXVIM_DIR="${NIXVIM_DIR:-/home/cookiegigi/Projects/DEV/nixvim}"
+# Derive the repo root from this script's own location, so the default works
+# from any cwd and survives the repo moving. scripts/ -> nixvim-keymaps/ ->
+# skills/ -> .opencode/ -> repo root.
+NIXVIM_DIR="${NIXVIM_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)/nixvim}"
 INIT=/tmp/nixvim-keymaps-init.lua
 SPEC=/tmp/nixvim-keymaps-spec.lua
 CHECK=/tmp/nixvim-keymaps-check.lua
+
+# $SPEC.body is the awk staging file; nothing else needs it to survive.
+trap 'rm -f "$SPEC.body"' EXIT
 
 cd "$NIXVIM_DIR"
 
@@ -32,12 +38,13 @@ echo "==> dumping generated init.lua"
 "$OUT/bin/nixvim-print-init" > "$INIT"
 
 # The spec table is the first entry of require("which-key").setup({...}).
-# Entries sit at 8 spaces and the table closes at 4, so stop there rather
-# than running to EOF.
+# Entries sit inside it and the table closes on a line that is nothing but
+# `},` -- match that on indentation alone, so a change to how nixvim renders
+# the table cannot make this silently extract zero entries.
 awk '
   /require\("which-key"\)\.setup/ { inwk = 1 }
   inwk && /^[[:space:]]*spec = \{/ { inspec = 1; next }
-  inspec && /^    \},$/ { exit }
+  inspec && /^[[:space:]]*\},?$/ { exit }
   inspec { print }
 ' "$INIT" > "$SPEC.body"
 
@@ -47,6 +54,19 @@ if ! grep -q 'group = ' "$SPEC.body"; then
 fi
 
 { echo "return {"; cat "$SPEC.body"; echo "}"; } > "$SPEC"
+
+# Distinguish "no spec at all" from "a spec with no group entries". The guard
+# above passes on any file that still mentions `group = `, which is not proof
+# that a single entry was extracted. Each entry carries exactly one `group = `,
+# so counting those lines counts entries whether or not they are rendered
+# one-per-line.
+COUNT="$(grep -c 'group = ' "$SPEC.body" || true)"
+if [ "${COUNT:-0}" -eq 0 ]; then
+  echo "!! extracted 0 spec entries from $INIT -- the table layout changed," >&2
+  echo "!! so the awk below no longer finds the end of the spec table." >&2
+  exit 1
+fi
+echo "==> extracted $COUNT spec entries"
 
 cat > "$CHECK" <<'LUA'
 local Mappings = require("which-key.mappings")

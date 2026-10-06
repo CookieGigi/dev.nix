@@ -16,9 +16,17 @@
 
 set -euo pipefail
 
-NIXVIM_DIR="${NIXVIM_DIR:-/home/cookiegigi/Projects/DEV/nixvim}"
+# Derive the repo root from this script's own location, so the default works
+# from any cwd and survives the repo moving. scripts/ -> nixvim-keymaps/ ->
+# skills/ -> .opencode/ -> repo root.
+NIXVIM_DIR="${NIXVIM_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)/nixvim}"
 SPEC_FILE="$NIXVIM_DIR/config/plugins/which-keys.nix"
 CACHE=/tmp/nixvim-keymaps-glyphnames.json
+ICONS=/tmp/nixvim-keymaps-icons.tsv
+NAMES=/tmp/nixvim-keymaps-names.tsv
+
+# The glyphnames cache is deliberately kept; the two TSV staging files are not.
+trap 'rm -f "$ICONS" "$NAMES"' EXIT
 
 if [ ! -f "$SPEC_FILE" ]; then
   echo "!! not found: $SPEC_FILE (set NIXVIM_DIR)" >&2
@@ -59,14 +67,15 @@ for key, group, icon in entry.findall(src):
     print(f"{key}\t{group}\t{ord(icon[0]):05X}\t{len(icon)}")
 PY
 
-# Optional codepoint -> glyph name lookup.
-NAMES=/dev/null
+# Optional codepoint -> glyph name lookup. $CACHE_IN is the input (a JSON
+# glyphnames file or /dev/null); $NAMES is the TSV this builds out of it.
+CACHE_IN=/dev/null
 if [ -f "$CACHE" ]; then
-  NAMES="$CACHE"
+  CACHE_IN="$CACHE"
   echo "==> using cached glyph names from $CACHE"
 fi
 
-"$PY" - "$NAMES" > /tmp/nixvim-keymaps-names.tsv <<'PY'
+"$PY" - "$CACHE_IN" > "$NAMES" <<'PY'
 import json
 import sys
 
@@ -108,7 +117,7 @@ while IFS=$'\t' read -r key group cp width; do
     continue
   fi
 
-  name="$(awk -F'\t' -v c="$cp" '$1 == c { print $2; exit }' /tmp/nixvim-keymaps-names.tsv)"
+  name="$(awk -F'\t' -v c="$cp" '$1 == c { print $2; exit }' "$NAMES")"
   printf '    %-10s %-12s U+%s  OK  %s\n' "$key" "$group" "$cp" "${name:-<unnamed>}"
 done < /tmp/nixvim-keymaps-icons.tsv
 

@@ -721,14 +721,38 @@ The one accurate part of the original finding is still there: reading
 the parse is lazy. `check_which_key_spec.sh` forces the parse, which is why it
 is the only reliable headless check.
 
-### C2. `check_which_key_spec.sh` leaks a temp file — `[ ]`
+### C2. `check_which_key_spec.sh` leaks a temp file — `[x]` fixed
 
-- [ ] `trap 'rm -f "$SPEC.body"' EXIT`
-- [ ] Its `awk` exit regex `^    \},$` hardcodes nixvim's exact 4-space table
-      indentation. If the generated init changes indentation, it silently extracts
-      zero entries and the `grep -q 'group = '` guard fires with a misleading
-      "could not locate the which-key spec table". Add a `# spec entries == 0`
-      assertion so that failure is distinguishable.
+Both items were real, but the second one's stated failure mode was wrong.
+
+- [x] `trap 'rm -f "$SPEC.body"' EXIT` — **done**. Confirmed the leak first:
+      `/tmp/nixvim-keymaps-spec.lua.body` survived every run. The same one-line
+      pattern was added to `check_group_icons.sh`, which leaked two more
+      (`-icons.tsv`, `-names.tsv`); verified gone afterwards. The
+      `-glyphnames.json` cache is left alone on purpose — it is an input, not
+      staging. `-init.lua`, `-spec.lua` and `-check.lua` are also left in place,
+      since they are the evidence you want after a failure.
+- [x] `awk` exit regex indentation coupling — **done**, and the failure mode is
+      **over**-capture, not zero extraction. Testing the old `^    \},$` against
+      four renderings of the same table:
+
+      | Rendering | old regex | new regex |
+      |---|---|---|
+      | 8-space entries, 4-space close (current) | 2 ✓ | 2 ✓ |
+      | 2-space entries, 2-space close | 4 — swallowed `},` and `})` | 2 ✓ |
+      | 6-space entries, 6-space close | 3 — swallowed `},` and `})` | 1 ✓ |
+      | spec present but empty | 0 | 0, then the new guard fires |
+
+      Over-capture is loud, not silent: the assembled `$SPEC` fails with
+      `unexpected symbol near '}'`, which points at the script rather than at
+      the cause. Now `/^[[:space:]]*\},?$/`, so the end of the table is found at
+      any indentation.
+- [x] `# spec entries == 0` assertion — **done**. It counts `group = ` lines,
+      which is one per entry whether or not entries are rendered one per line.
+      It replaces the bare `grep -q 'group = '` guard's misleading
+      "could not locate the which-key spec table" message with
+      "extracted 0 spec entries from … the table layout changed".
+      `==> extracted 9 spec entries` now prints on every run.
 
 ### C3. `nixvim-language/SKILL.md` cites wrong nixvim paths — `[ ]`
 
@@ -751,13 +775,22 @@ is the only reliable headless check.
 - [ ] See A9. Highest-value script in the repo: it is the only finding that has
       silently rotted twice.
 
-### C5. Verification scripts hardcode an absolute path — `[ ]`
+### C5. Verification scripts hardcode an absolute path — `[~]`
 
-- [ ] All three scripts default to
-      `NIXVIM_DIR=/home/cookiegigi/Projects/DEV/nixvim`. Env-overridable, but the
-      default breaks if the repo moves. Consider
-      `NIXVIM_DIR="${NIXVIM_DIR:-$(git rev-parse --show-toplevel)/nixvim}"`.
+There are three scripts and all three hardcoded it.
+
+- [x] All three now derive the default by walking up from `${BASH_SOURCE[0]}`
+      four levels (`scripts/` → `<skill>/` → `skills/` → `.opencode/` → repo
+      root), which works from any cwd and survives the repo moving. A first
+      attempt used `git rev-parse --show-toplevel` instead, but that still
+      breaks when a script is run outside a git repo, so it was not kept.
+      Touched: `nixvim-keymaps/scripts/check_which_key_spec.sh`,
+      `nixvim-keymaps/scripts/check_group_icons.sh`,
+      `nixvim-language/scripts/check_language.sh`. Verified by running all three
+      from a subdirectory with `NIXVIM_DIR` unset.
 - [ ] `.opencode.json` also hardcodes `/home/cookiegigi/.config/opencode/skills`.
+      Left alone: that is the user's global skills directory, and
+      `~/.config/opencode/**` is off limits without asking.
 
 ---
 

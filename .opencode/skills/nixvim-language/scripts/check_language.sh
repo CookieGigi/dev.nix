@@ -21,7 +21,10 @@ fi
 
 LANG="$1"
 PKG="${2:-$LANG}"
-NIXVIM_DIR="${NIXVIM_DIR:-/home/cookiegigi/Projects/DEV/nixvim}"
+# Derive the repo root from this script's own location, so the default works
+# from any cwd and survives the repo moving. scripts/ -> nixvim-language/ ->
+# skills/ -> .opencode/ -> repo root.
+NIXVIM_DIR="${NIXVIM_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)/nixvim}"
 INIT=/tmp/nixvim-language-init.lua
 FAILURES=0
 
