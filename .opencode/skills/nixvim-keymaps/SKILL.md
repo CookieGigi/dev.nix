@@ -228,12 +228,26 @@ line between top-level blocks.
 
 ## Verification
 
-Run both before committing any keymap or group change:
+Run all three before committing any keymap or group change:
 
 ```bash
 .opencode/skills/nixvim-keymaps/scripts/check_which_key_spec.sh   # add base|nix to check other profiles
 .opencode/skills/nixvim-keymaps/scripts/check_group_icons.sh
+.opencode/skills/nixvim-keymaps/scripts/check_docs.sh              # add base|nix to check other profiles
 ```
+
+`check_docs.sh` fails when `nixvim/docs/keymaps.md` has drifted from the config.
+It diffs the generated init against the doc in both directions:
+
+1. every bound `key = "..."` appears in the doc, as `` `<key>` `` or a table cell;
+2. every which-key group label appears on a line that also names its key;
+3. every `key = "..."` in the doc's Nix examples is really bound.
+
+Check 3 exists because checks 1 and 2 cannot catch the doc *inventing* a
+mapping — that is exactly the failure the doc had with `<leader>lr`. Check 2
+must match the key on a **delimited** line: `<leader>x` is a substring of
+`<leader>xt`, so an undelimited search silently satisfies the `Close` label from
+the tab row.
 
 `check_which_key_spec.sh` builds a package, dumps the real generated config with
 `nixvim-print-init`, extracts the which-key spec, and forces `Mappings.parse()` on
@@ -266,7 +280,7 @@ Two more traps when verifying:
    trap below. `git diff` cannot show you this.
 5. Run `check_which_key_spec.sh` and `check_group_icons.sh`.
 6. Run the alejandra check.
-7. Update `nixvim/docs/keymaps.md`.
+7. Update `nixvim/docs/keymaps.md`, then run `check_docs.sh` to prove it.
 8. Build the affected packages: `nix build .#base --no-link`, `.#nix`, `.#python`.
 
 ## Glyph round-trip trap
@@ -299,3 +313,6 @@ distinguish a dropped glyph from a deliberately changed one. Only the dump can.
 - `scripts/check_group_icons.sh` — verify every group icon codepoint exists in the
   installed Nerd Font, with glyph names when a cached `glyphnames.json` is present.
   Set `NERD_GLYPHNAMES=/path/to/glyphnames.json` to seed the cache.
+- `scripts/check_docs.sh` — fail when `docs/keymaps.md` disagrees with the
+  generated config, in either direction. Takes an optional package name,
+  default `python`.

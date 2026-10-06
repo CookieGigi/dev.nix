@@ -529,28 +529,52 @@ mode = "n", options = { desc = "Close tab" } }`, while `<leader>nt` keeps
 
 ---
 
-### A9. `docs/keymaps.md` has 15/33 undocumented bindings — `[ ]`
+### A9. `docs/keymaps.md` has drifted from the config — `[x]`
 
-Measured mechanically: every `key = "..."` in the generated init (33 unique) grepped
-against the doc. Missing 15:
+**Done.** The original count in this section was 15 of 33; re-measuring first gave
+10 of 34, because the A7 `### Keys` table had already documented five of them and
+A7's own change added `gr`. All three structural claims below still held.
 
-```
-gD  gI  <leader>?  <leader>cc  <leader>cl  <leader>cr  <leader>db
-<leader>dg  <leader>dt  <leader>du  <leader>fr  <leader>nt
-<leader>sd  <leader>ss  <leader>xt
-```
+Three fixes to `nixvim/docs/keymaps.md`:
 
-- The "Plugin keymaps" table only lists `<leader>ca ff fg gg` — it omits all of
-  `keymap.nix` and the diagnostic/LSP sets.
-- The group-label table omits `<leader>n` ("New") and `<leader>x` ("Close"),
-  both of which exist in `which-keys.nix`.
-- The Examples section shows a `<leader>lr` LSP-restart keymap that **does not
-  exist** in the config. `lsp.keymaps` defaults to `[ ]`, so nothing provides it.
+- The plugin-keymaps table listed only `<leader>ca ff fg gg`. It now also lists
+  `<leader>?`, `<leader>cc`, `<leader>cf`, `<leader>cl`, `<leader>nt` and
+  `<leader>xt`, and its provenance sentence names the two extra modules that
+  own them (`config/keymap.nix`, and `config/plugins/{formatter,linter}.nix`).
+- The four `config/diagnostic.nix` bindings (`<leader>du db dg dt`) were absent.
+  They are now a `### Keys` table under `## Diagnostics`, matching the one A7
+  added under `## LSP`.
+- The group-label table omitted `<leader>n` ("New") and `<leader>x` ("Close").
+  Both rows are added, making the table cover all nine labels.
 
-- [ ] Rewrite `nixvim/docs/keymaps.md` from the generated init, not by hand.
-- [ ] Add `check_docs.sh` that diffs bound keys against the doc and fails.
-      The keymaps skill mandates this doc as a step but nothing enforces it, and
-      this is the second time it has drifted.
+The `## Example` section showed a `<leader>lr` LSP-restart mapping that **no
+module provides** — `lsp.keymaps` defaults to `[ ]`. The invented entry is gone
+and the prose now describes only the `gd` example that really exists.
+
+`check_docs.sh` added. It exits 0 on the real tree and 1 on each of these
+deliberate regressions:
+
+| Injected fault | Reported |
+| --- | --- |
+| delete the `<leader>xt` row | `bound key not documented: <leader>xt` |
+| delete the `<leader>n` group-label row | `group label "New" (<leader>n) is not documented` |
+| delete the `<leader>x` group-label row | `group label "Close" (<leader>x) is not documented` |
+| re-add `key = "<leader>lr"` | `the doc shows key = "<leader>lr" but nothing binds it` |
+
+Two false passes had to be removed before those last two could fail:
+
+- **Grepping the label string alone** passed, because "Close" occurs all over the
+  stock-command tables. Check 2 now requires one line to carry both the key and
+  the label.
+- **Requiring only that the key appear on that line** still passed, because
+  `<leader>x` is a substring of `<leader>xt`, so the tab row supplied "Close".
+  Check 2 now matches the key in a delimited form (inline code or a table cell).
+  The `documented()` helper for check 1 had the same substring hazard and shares
+  the delimiter fix.
+
+Verification: `check_docs.sh python` → `RESULT: PASS` with `34 bound keys`,
+`all 9 group labels`. `check_which_key_spec.sh python` and `check_group_icons.sh`
+still pass; no config changed, so no rebuild was needed.
 
 ---
 
@@ -850,10 +874,18 @@ rather than reusing the store path in the original finding.
       server's own `package` lands in `prefix` (default) or `suffix`; and
       `lsp.servers.<name>.extraPackages` does not exist.
 
-### C4. No automated docs check — `[ ]`
+### C4. No automated docs check — `[x]`
 
-- [ ] See A9. Highest-value script in the repo: it is the only finding that has
+- [x] See A9. Highest-value script in the repo: it is the only finding that has
       silently rotted twice.
+
+`scripts/check_docs.sh` in the `nixvim-keymaps` skill now diffs the generated
+config against `nixvim/docs/keymaps.md` in both directions and fails on drift.
+It is referenced from the skill's Verification section, its checklist (as a
+required step after editing the doc) and its Resources list. The two false-pass
+bugs that had to be fixed before it could detect the `New`/`Close` omissions are
+written up under A9 — a docs check that cannot fail is worse than none, because
+it gets trusted.
 
 ### C5. Verification scripts hardcode an absolute path — `[~]`
 

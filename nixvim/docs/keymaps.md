@@ -17,6 +17,17 @@ Add `keymaps` alongside `diagnostic.settings`, `lsp`, or `plugins` in the approp
 
 Neovim already maps `]d` and `[d` to next and previous diagnostic, and `<C-w>d` to the diagnostic float.
 
+### Keys
+
+Bound in `config/diagnostic.nix`, Normal mode:
+
+| Key | Action | Description |
+| --- | --- | --- |
+| `<leader>du` | `"<cmd>lua vim.diagnostic.open_float()<CR>"` | Under cursor |
+| `<leader>db` | `"<cmd>lua vim.diagnostic.setloclist()<CR>"` | Buffer |
+| `<leader>dg` | `"<cmd>lua vim.diagnostic.setqflist()<CR>"` | Global |
+| `<leader>dt` | `"<cmd>lua vim.diagnostic.enable(not vim.diagnostic.is_enabled())<CR>"` | Toggle |
+
 ## LSP
 
 | Action | Nixvim `action` |
@@ -63,11 +74,17 @@ also still does references, as a Lua default mapping.
 
 ## Plugin keymaps
 
-These bindings are defined in `config/plugins/actions.nix`, `config/plugins/snacks.nix`, `config/plugins/which-keys.nix`, and `config/plugins/neotest.nix`:
+These bindings are defined in `config/plugins/actions.nix`, `config/plugins/formatter.nix`, `config/plugins/linter.nix`, `config/plugins/snacks.nix`, `config/plugins/which-keys.nix`, `config/plugins/neotest.nix`, and `config/keymap.nix`:
 
 | Key | Mode | Action | Source |
 | --- | --- | --- | --- |
+| `<leader>?` | Normal | List of keys | `which-keys.nix` |
 | `<leader>ca` | Normal | Preview and choose an LSP code action | actions-preview |
+| `<leader>cf` | Normal | Format buffer | Conform |
+| `<leader>cl` | Normal | Lint buffer | nvim-lint |
+| `<leader>cc` | Normal, Visual | Toggle comments | `keymap.nix` |
+| `<leader>nt` | Normal | New tab | `keymap.nix` |
+| `<leader>xt` | Normal | Close tab | `keymap.nix` |
 | `<leader>ff` | Normal | Find files | Snacks |
 | `<leader>fg` | Normal | Live grep | Snacks |
 | `<leader>gg` | Normal | Open Lazygit | Snacks |
@@ -78,6 +95,8 @@ These bindings are defined in `config/plugins/actions.nix`, `config/plugins/snac
 | `<leader>c` | Normal | Code group label, no command | `which-keys.nix` |
 | `<leader>d` | Normal | Diagnostic group label, no command | `which-keys.nix` |
 | `<leader>t` | Normal | Test group label, no command | `which-keys.nix` |
+| `<leader>n` | Normal | New group label, no command | `which-keys.nix` |
+| `<leader>x` | Normal | Close group label, no command | `which-keys.nix` |
 
 These group labels do not invoke a plugin command. Every `<leader>` group label is declared in `config/plugins/which-keys.nix` as a `plugins.which-key.settings.spec` entry carrying an explicit `group` and `icon`, including the ones whose bindings are owned by other modules. The spec entry alone is what renders the label; a `keymaps` entry with `action = ""` is an optional extra that makes the prefix a real no-op mapping, and only `<leader>g` and `<leader>d` have one.
 
@@ -286,17 +305,11 @@ _: {
       action = "<cmd>lua vim.lsp.buf.definition()<CR>";
       options.desc = "Go to definition";
     }
-    {
-      mode = "n";
-      key = "<leader>lr";
-      action = "<cmd>lsp restart<CR>";
-      options.desc = "Restart LSP";
-    }
   ];
 }
 ```
 
-This configuration sets `<leader>` to Space in `config/opts.nix`, so `Space l r` runs `:lsp restart`.
+`<leader>` is Space in `config/opts.nix`, so `g d` runs the definition jump.
 
 For a plugin action, put a `keymaps` block alongside `plugins`, not inside the individual plugin settings. For example, in `config/plugins/formatter.nix`:
 
