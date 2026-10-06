@@ -10,14 +10,15 @@
   # `extraPackages` is what nixvim derives from it.
   pythonEnv = pkgs.python3.withPackages (ps: [ps.pytest]);
 
-  # neotest-python needs to stay out of the merged plugin pack. The pack only
-  # links the standard runtime directories (`/lua`, `/doc`, `/queries`, ...),
-  # so neotest-python's root-level `neotest.py` is dropped and
-  # `base.get_script_path()` aborts with "neotest.py not found". As a
-  # standalone plugin it gets its own runtimepath entry and the file is found
-  # again. The pack entry is named `vimplugin-neotest-python` because
-  # nixpkgs' `buildVimPlugin` prefixes plugin names, and neotest-python matches
-  # the resolved path against the `neotest-python/` suffix, so that still works.
+  # neotest-python has to stay out of the merged plugin pack. The pack links
+  # only the standard runtime directories (`/lua`, `/doc`, `/queries`, ...), so
+  # neotest-python's root-level `neotest.py` is dropped and
+  # `base.get_script_path()` aborts with "neotest.py not found" -- it looks the
+  # file up in the runtimepath and requires the hit to sit in a directory
+  # ending in `neotest-python/`. As a standalone plugin it keeps its own
+  # runtimepath entry, named after the derivation's `pname`
+  # (`buildVimPlugin` renames only `name` to `vimplugin-neotest-python`), and
+  # both the lookup and the suffix match again.
   neotestPython = pkgs.vimPlugins.neotest-python;
 
   # `mini.snippets` (enabled in config/plugins/snippets.nix, which is also where
