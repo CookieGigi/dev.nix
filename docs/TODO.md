@@ -754,21 +754,61 @@ Both items were real, but the second one's stated failure mode was wrong.
       "extracted 0 spec entries from … the table layout changed".
       `==> extracted 9 spec entries` now prints on every run.
 
-### C3. `nixvim-language/SKILL.md` cites wrong nixvim paths — `[ ]`
+### C3. `nixvim-language/SKILL.md` cites wrong nixvim paths — `[x]`
 
-- [ ] `modules/plugins/` and `modules/lsp/servers/` are the paths the prose
-      implies, but the actual layout under
-      `/nix/store/38a47a7614fbzg32473qjd7gzwnfsi7j-source/modules/` is flat:
-      `plugins.nix`, `lsp/`, `top-level/plugins/`. The real per-server submodule
-      is `modules/lsp/servers/server.nix` and the plugin packs are under
-      `modules/top-level/plugins/`.
-- [ ] Add the `packages.prefix` → neotest consequence: putting `pytest` in
-      `pythonEnv` makes `runner = "pytest"` resolve *inside nvim*, so pytest does
-      not need to be in `extraPackages` or the devShell for neotest to work.
-- [ ] Add the `pytest` + `pythonpath` coupling gotcha from B2.
-- [ ] Add `packages.prefix` as the per-server PATH option for non-default LSP
-      servers (see B4) — the skill currently only documents it for `packages.prefix`
-      on the server you already have.
+Checked against nixvim `4571c7a95787165cc7102d417a0fe4519bf6a995`, obtained fresh with
+`nix eval --impure --raw --expr '(builtins.getFlake "$PWD").inputs.nixvim.outPath'`
+rather than reusing the store path in the original finding.
+
+- [x] **Sub-item 1 was false.** The skill cites exactly **one** `modules/` path
+      pair (`grep -rn 'modules/' .opencode/skills/nixvim-language/` → SKILL.md:143
+      alone): `modules/lsp/servers/default.nix` → `modules/top-level/output.nix`.
+      **Both exist.** `modules/lsp/servers/` is real and not flat. The claim that
+      the prose implies a `modules/plugins/` path is unsupported — that string
+      appears nowhere. `modules/plugins` does not exist either way; it is
+      `modules/plugins.nix`, a file. Replaced with a "Reading nixvim's own
+      source" section that documents the layout traps that *are* real:
+      plugin definitions live at `plugins/by-name/<name>/default.nix` (a sibling
+      of `modules/`, imported by `modules/plugins.nix:20`, **not** under
+      `modules/top-level/plugins/`, which holds only the pack machinery);
+      `modules/lsp/servers/` is where per-server options live; and the plugin
+      option name ≠ the Lua module name (`mini-snippets` →
+      `moduleName = "mini.snippets"`).
+- [x] **Sub-item 2 confirmed, with the exact chain.** The skill said only
+      "expands to `--prefix PATH`". The mechanism is worth stating because it is
+      why the neotest claim holds:
+
+      | Step | Where |
+      | --- | --- |
+      | you set `lsp.servers.<name>.packages.prefix` | `modules/lsp/servers/server.nix:66` |
+      | copied to the *per-server* `extraPackages` | `modules/lsp/servers/default.nix:166` |
+      | that option is the top-level `extraPackages` | `modules/top-level/output.nix:371-372` |
+      | becomes `--prefix PATH` on the **nvim wrapper** | `modules/top-level/output.nix:360` |
+
+      Because `default.nix:166` is unconditional, one server's `packages.prefix`
+      puts that env on nvim's own `PATH` for *every* plugin in the profile.
+      Measured on the built `.#python`:
+      `executable('pytest') = 1`, `executable('ruff') = 1`,
+      `executable('basedpyright-langserver') = 1`, `vim.g.python_host_prog = nil`,
+      `require('neotest').setup{}` succeeds. Also documented that the skill's old
+      verification command was **useless** — grepping the wrapper for `--prefix`
+      finds nothing, because nix lowers it into explicit `PATH=` lines; replaced
+      with a command that asks nvim (`vim.env.PATH` + `executable("pytest")`),
+      verified to print the env hash at PATH entry 6 and `1` on the last line.
+- [x] **Sub-item 3 added**: `runner = "pytest"` means neotest execs `pytest`, so
+      import resolution is *pytest's* job via
+      `[tool.pytest.ini_options] pythonpath`. A project that omits it gets
+      `ModuleNotFoundError` from neotest and it looks like an nixvim bug; nothing
+      in `languages/<lang>.nix` can fix it.
+- [x] **Sub-item 4 already correct.** `packages.prefix` was already documented as
+      the per-server option, and the B4 citation checks out:
+      `modules/lsp/servers/server.nix:66`. Added what was missing around it —
+      the option is marked `visible = false; internal = true;` yet setting it is
+      fine and emits **no** warning (`.#python` evaluates `config.warnings` to
+      `[]`); `packages.suffix` is the override variant; `packageFallback`
+      (`:56`, a *sibling* of `packages`, not a member of it) chooses whether the
+      server's own `package` lands in `prefix` (default) or `suffix`; and
+      `lsp.servers.<name>.extraPackages` does not exist.
 
 ### C4. No automated docs check — `[ ]`
 

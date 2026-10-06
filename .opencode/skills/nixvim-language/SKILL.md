@@ -132,23 +132,56 @@ in {
 }
 ```
 
-This expands to `--prefix PATH` in the generated wrapper, so the env is part of
-the store path rather than inherited from the launching shell. It covers
-neotest and every other plugin that shells out too, not just the LSP.
+This lands in the **nvim wrapper's own `PATH`**, not just the server's, so the
+env is part of the store path rather than inherited from the launching shell.
+The chain, verified against nixvim `4571c7a95787165cc7102d417a0fe4519bf6a995`:
 
-Two things to get right:
+| Step | Where |
+| --- | --- |
+| you set `lsp.servers.<name>.packages.prefix` | `modules/lsp/servers/server.nix:66` |
+| nixvim copies it to the *per-server* `extraPackages` | `modules/lsp/servers/default.nix:166` |
+| that option is the top-level `extraPackages` | `modules/top-level/output.nix:371-372` |
+| top-level `extraPackages` becomes `--prefix PATH` on nvim | `modules/top-level/output.nix:360` (`extraWrapperArgs`) |
+
+Because the step at `default.nix:166` is unconditional, **one server's
+`packages.prefix` adds that env for every plugin in the profile** — neotest,
+conform, lint included. On `.#python`, `pkgs.python3.withPackages (ps: [ps.pytest])`
+makes `pytest` resolvable from inside nvim, which is the only reason
+`runner = "pytest"` can shell out to it.
+
+Three things to get right:
 
 - The option is **`packages.prefix`**. `lsp.servers.<name>.extraPackages` does
-  not exist; top-level `extraPackages` is what nixvim *derives* from it
-  (`modules/lsp/servers/default.nix` → `modules/top-level/output.nix`).
+  not exist, and `packages` holds only `{prefix, suffix}`.
+- It is marked `visible = false; internal = true;` in nixvim, yet setting it is
+  fine and emits no warning (`.#python` evaluates `config.warnings` to `[]`).
+  Do not work around the `internal` flag.
 - Bind the env in a `let`, not as a top-level module attribute. A stray
   top-level `pythonEnv = ...` is an unknown nixvim option and fails the build.
 
-Verify the prefix actually landed:
+Use `packages.suffix` instead when a devShell version should win over the
+pinned one. `packageFallback` (`:56`, a sibling of `packages`, not inside it)
+decides whether the server's own `package` joins `suffix` (true) or `prefix`
+(false, the default).
+
+Verify the prefix actually landed, by asking nvim rather than the wrapper —
+nix lowers `--prefix PATH` into explicit `PATH=` lines, so grepping the
+wrapper for `--prefix` finds nothing and proves nothing:
 
 ```bash
-grep -n "<env-hash>" "$(readlink -f "$(nix build .#python --no-link --print-out-paths | tail -1)/bin/nvim")"
+"$(nix build .#python --no-link --print-out-paths | tail -1)/bin/nvim" --headless \
+  -c 'lua io.write(vim.env.PATH .. "\n", tostring(vim.fn.executable("pytest")))' -c 'qa!'
 ```
+
+The env hash must appear in `PATH` **and** the last line must be `1`.
+
+### Test runners need the project's `pythonpath`, not nvim's
+
+`runner = "pytest"` means neotest execs `pytest`; import resolution is pytest's
+job, via `[tool.pytest.ini_options] pythonpath = [...]` in the project's
+`pyproject.toml`. If a project omits it, neotest reports
+`ModuleNotFoundError: <pkg>` and it looks like an nixvim bug. It is not, and
+nothing in `languages/<lang>.nix` can fix it — add `pythonpath` to the project.
 
 ## Checklist
 
@@ -188,3 +221,31 @@ the config further, because `nixvim/flake.nix` exposes only built packages, not
 its module list. To add per-project settings, the nixvim flake would have to
 export a reusable configuration — reach for that only if a second project
 actually needs it.
+
+## Reading nixvim's own source
+
+Two option names here are freeform and unverifiable by build, so the only way to
+settle them is nixvim's source. Get the exact revision the flake pins — do not
+read a store path from a previous session, it may be a different rev:
+
+```bash
+nix eval --impure --raw --expr \
+  '(builtins.getFlake "$PWD").inputs.nixvim.outPath'
+```
+
+Layout traps, all confirmed at `4571c7a95787165cc7102d417a0fe4519bf6a995`:
+
+- **Plugin definitions are not under `modules/`.** They live at
+  `plugins/by-name/<name>/default.nix`, a sibling of `modules/`, which
+  `modules/plugins.nix:20` imports. `modules/plugins` does not exist — it is
+  `modules/plugins.nix`, a single file.
+- **`modules/top-level/plugins/` holds the pack machinery**, not definitions:
+  `mk-plugin-pack.nix`, `combine-plugins.nix`, `byte-compile-*.nix`, `utils.nix`.
+  There is no `by-name/` there.
+- `modules/lsp/servers/` is real and is where per-server options live
+  (`server.nix`, `default.nix`, `packages.nix`, `custom/`). The tree is **not**
+  flat — do not assume it is.
+- Nixvim's plugin *option* name and the plugin's *Lua* module name differ.
+  Check `moduleName` in `plugins/by-name/<name>/default.nix` before assuming
+  which `require(...)` a settings block reaches — e.g. `mini-snippets` sets
+  `moduleName = "mini.snippets"`.
