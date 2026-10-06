@@ -186,6 +186,38 @@ wrapper for `--prefix` finds nothing and proves nothing:
 
 The env hash must appear in `PATH` **and** the last line must be `1`.
 
+### The `packages.prefix` PATH stops being consulted once a venv exists
+
+`packages.prefix` gets packages to the editor along exactly one route: they end
+up on the nvim wrapper's PATH, and `autoSearchPaths = true` is what lets
+basedpyright read that PATH. Both halves matter. There is no other route —
+basedpyright does not read `[project.dependencies]`.
+
+So a project-local `.venv` changes what the LSP can see, because basedpyright
+stops searching PATH once it finds a venv:
+
+| Project state | venv-only package | a package only on the Nix-baked PATH |
+| --- | --- | --- |
+| no `.venv` | n/a | resolves |
+| `.venv` without that package | resolves | **does not resolve** |
+| `.venv` with that package | resolves | resolves |
+
+The middle row is worth internalising: `pytest` keeps working in neotest and in
+the shell, because both go through PATH, while the editor reports
+`Import "pytest" could not be resolved`. Three environments disagree and only
+one of them is broken.
+
+Two corollaries:
+
+- **Do not add `venvPath` / `venv` to the basedpyright settings.** It already
+  auto-detects `./.venv`: a live client reports `venvPath = nil` while imports
+  from the venv resolve perfectly. To confirm for yourself, drop a package that
+  exists only inside `.venv` — with a `py.typed` marker, so no bundled stub can
+  stand in for it — and check it type-checks before and after renaming `.venv`.
+- **If a project does adopt a venv, it must be complete.** `uv sync` against dev
+  dependencies in `pyproject.toml` gets that right by construction;
+  `python3 -m venv .venv` and nothing else does not.
+
 ### Test runners need the project's `pythonpath`, not nvim's
 
 `runner = "pytest"` means neotest execs `pytest`; import resolution is pytest's

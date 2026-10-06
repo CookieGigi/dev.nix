@@ -1,2 +1,7 @@
 __pycache__/
 .pytest_cache/
+# `.ruff_cache/` is not listed: ruff writes its own `.gitignore` containing `*`
+# into the cache directory, so it ignores itself.
+# `.venv/` is listed even though nothing creates one here (see B1 in
+# docs/TODO.md -- a project-local venv shadows the Nix-baked LSP PATH).
+.venv/

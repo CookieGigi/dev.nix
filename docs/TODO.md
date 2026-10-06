@@ -584,42 +584,56 @@ still pass; no config changed, so no rebuild was needed.
 there and `python.nix` only changes where the change genuinely belongs in the
 shared overlay.
 
-### B1. venv support — `[ ]` template in `hello-python/`
+### B1. venv support — `[-]` declined; the LSP config it proposed is dead config
 
-Current state: `languages/python.nix` sets
+This section originally proposed adding `[tool.basedpyright] venvPath` / `venv`
+to `languages/python.nix`, an `extraPaths` entry for `src`, and a venv in the
+`hello-python` template. Measured against the **real** configured LSP — the
+built `.#python` wrapper driving the actual `basedpyright-langserver` — two of
+those are unnecessary and the third introduces a trap.
 
-```nix
-settings.basedpyright.analysis = {
-  typeCheckingMode = "recommended";
-  autoSearchPaths = true;
-};
-```
+**`venvPath` / `venv` are not needed; basedpyright auto-detects `./.venv`.**
+`client.config.settings.basedpyright.venvPath` and `.venv` both read `nil` from
+a live client, yet imports from a project-local `.venv` resolve completely. The
+proof avoids stub bundles: a package that exists *only* inside `.venv`, with a
+`py.typed` marker and no possible bundled stub, type-checks with 0 diagnostics
+while `.venv` is present, and fails with `Import "zzzproof_pkg" could not be
+resolved (reportMissingImports)` the moment `.venv` is renamed. Setting
+`venvPath` by hand changed nothing.
 
-There is **no** `venvPath` / `venv`, and `hello-python/pyproject.toml` has no
-`[tool.basedpyright]` section. Verified available: `python3 -m venv` works in the
-devShell, `pkgs.python3Packages.venvShellHook` exists, `pkgs.uv` exists.
+**`extraPaths = ["src"]` is not needed either.** `tests/test_greet.py` does
+`from hello.greet import ...` with `src/` on no path anywhere, and it resolves
+with no configuration.
 
-Decide the template shape first:
+**The trap: a project-local `.venv` shadows the Nix-baked PATH.** `pytest`
+reaches the editor only because `packages.prefix` bakes the store env into the
+wrapper's PATH, and `autoSearchPaths` is what lets basedpyright read it. Once
+basedpyright finds a venv it stops searching PATH:
 
-- [ ] **(a) Plain `.venv` + `venvHook`** — add `.venv` creation to the devShell,
-      set in `hello-python/pyproject.toml`:
-      ```toml
-      [tool.basedpyright]
-      include = ["src", "tests"]
-      venvPath = "."
-      venv = ".venv"
-      ```
-      and in `languages/python.nix` add `venvPath = "."` / `venv = ".venv"` to the
-      `analysis` block so it works without duplicating config in every project.
-- [ ] **(b) `uv`** — `uv venv` + `uv sync`; set `UV_PROJECT_ENVIRONMENT = .venv`.
-      Better if any project will have real dependencies.
-- [ ] **(c) `poetry`** — only if you want it; heaviest option.
+| Project state | venv-only package | `pytest` (from the Nix-baked PATH) | `from hello.greet` |
+| --- | --- | --- | --- |
+| no `.venv` | n/a | resolves | resolves |
+| `.venv` without pytest | resolves, fully typed | **does not resolve** | resolves |
+| `.venv` with pytest | resolves, fully typed | resolves | resolves |
 
-- [ ] Add `.venv/` to `hello-python/.gitignore`.
-- [ ] Add `basedpyright.analysis.extraPaths = ["src"]` if `pythonpath = ["src"]`
-      should also drive the LSP — currently only pytest gets it.
-- [ ] Verify: `:LspInfo` in `hello-python` shows `venvPath` resolved and
-      `:checkhealth basedpyright` finds third-party stubs.
+That middle row is the failure mode: `pytest` keeps working in neotest and in
+the shell, because both go through PATH, while the editor loses it. It also
+means the comment in `languages/python.nix` — "basedpyright resolves imports
+from PATH when `autoSearchPaths` is on" — is true but fragile in a way the
+comment does not mention. Documented in `nixvim-language/SKILL.md`.
+
+**Decision: no venv support.** Nix already supplies both the interpreter and
+pytest, a venv in a Nix project duplicates that with a second mechanism that can
+silently disagree, and the template is deliberately dependency-free. This keeps
+`uv` out of the devShell and out of the template.
+
+Landed anyway:
+
+- `hello-python/.gitignore` gains `.venv/`, so a venv created by hand stays
+  untracked. It does **not** need `.ruff_cache/`: ruff writes its own
+  `.gitignore` containing `*` into the cache directory, confirmed with
+  `git check-ignore -v hello-python/.ruff_cache/README.md`. `.pytest_cache/` is
+  listed explicitly despite pytest shipping the same trick, and was left as is.
 
 ### B2. `[tool.pytest.ini_options]` — `[x]` already correct
 
