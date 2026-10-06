@@ -22,38 +22,53 @@ Status legend: `[ ]` open · `[~]` in progress · `[x]` done · `[-]` declined
 
 ## Part A — core config (`nixvim/config/`)
 
-### A1. `snippets` in `sources.default` is dead config — `[ ]`
+### A1. `snippets` in `sources.default` was dead config — `[x]` fixed
 
-`plugins/completion.nix` declares:
+**Fixed** — option **(b)** `mini.snippets`, split across the layer boundary that
+already exists in this repo:
 
-```nix
-sources.default = [ "lsp" "path" "snippets" "buffer" ];
+- `nixvim/config/plugins/snippets.nix` (new) enables `plugins.mini-snippets`.
+  `plugins/by-name/mini-snippets` resolves in nixvim.
+- `nixvim/config/plugins/completion.nix` adds `snippets.preset = "mini_snippets"`,
+  which is what blink's `snippets` source `require`s
+  (`blink.cmp.sources.snippets.mini_snippets`). `sources.default` is unchanged.
+- The snippet bodies live in `nixvim/languages/python.nix` as a `pythonSnippets`
+  Nix binding, next to the rest of the python overlay. 19 prefixes:
+  `adef c cls d dataclass dbg def dtc enum for ifm init main prop test try ty while with`.
+
+**Three constraints in mini.snippets 0.18.0 that are easy to get wrong:**
+
+1. `config.snippets` must be an **array** — `default_prepare` errors with
+   `` `raw_snippets` should be array `` otherwise. There is no filetype keying:
+   `snippets = { python = { ... } }` does not work.
+2. A loader must **return an array**. `traverse_raw_snippets` only descends into
+   lists and callables, so returning a *dict* of snippets silently yields
+   nothing — no error, just an empty source.
+3. Nixvim types `plugins.*.settings` as a `lua value`, which **rejects
+   functions**. `settings.snippets = [ (context: ...) ]` fails with
+   `A definition for option ... is not of type 'lua value'`. The loader has to
+   go through `lib.nixvim.mkRaw`; only the loader is raw Lua, the data stays Nix.
+
+So the wiring is a `mkRaw` loader that returns
+`lib.nixvim.toLuaObject (builtins.attrValues pythonSnippets)` when
+`context.lang == "python"`.
+
+Verified by loading the real generated config headless and walking it:
+
+```
+MiniSnippets global: true
+blink preset: mini_snippets
+filetype: python ts_lang: python
+#snippets in python buffer: 19
+#snippets in nix buffer: 0          <- loader scoping works
+blink source enabled: true
+#blink items: 19
+after insert+<C-j>: { "def () -> :", '    """"""', "" }
 ```
 
-There is **no snippet engine anywhere in the closure**. Verified:
-
-- No `luasnip`, no `mini.snippets`, no `friendly-snippets` in the nvim store closure.
-- blink.cmp 1.10.2 `lua/blink/cmp/sources/snippets/init.lua` is 8 lines: it picks
-  `blink.cmp.config.snippets.preset` (default `default`) and `require`s that module.
-- The `default` preset's registry reads `.snippets` files from `friendly_snippets`
-  search paths. With no engine and no snippet files, the source yields nothing.
-
-So `"snippets"` is listed but can never produce a completion item.
-
-Options, pick one:
-
-- [ ] **(a) Remove `"snippets"`** — smallest change, zero risk.
-- [ ] **(b) Add `mini.snippets`** and point `blink.cmp.config.snippets` at it.
-      Snippets then live in `snippets/` files you own rather than a vendored
-      package. Both `plugins.mini.snippets` and `plugins.friendly-snippets`
-      resolve in nixvim (`plugins/by-name/mini-snippets`,
-      `plugins/by-name/luasnip`, `plugins/by-name/friendly-snippets` all exist).
-- [ ] **(c) Add `friendly-snippets`** — least new config, but the snippet set is
-      someone else's opinion. `plugins.luasnip` is also available if you want the
-      engine without the vendored snippets.
-
-Acceptance: `:checkhealth blink.cmp` shows a non-zero snippet source when a
-snippet triggers, or `"snippets"` is gone from `sources.default`.
+`.#base`, `.#nix`, `.#python` build; `check_which_key_spec.sh`,
+`check_group_icons.sh`, `check_language.sh nix`/`python` and
+`alejandra --check` all pass. Documented in `nixvim/docs/keymaps.md`.
 
 ---
 

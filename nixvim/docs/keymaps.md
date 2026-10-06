@@ -111,6 +111,23 @@ The adapter uses the `pytest` runner, so `pytest` must be importable by the inte
 
 These keys use fallbacks where appropriate, so their behavior depends on whether completion or a snippet is active.
 
+### mini.snippets
+
+`config/plugins/snippets.nix` enables `mini.snippets` as the engine behind blink.cmp's `snippets` source, and `completion.nix` sets `snippets.preset = "mini_snippets"` so the two agree. Its own mappings are created by the plugin, not by Nixvim `keymaps`:
+
+| Key | Mode | Action |
+| --- | --- | --- |
+| `<C-j>` | insert | Expand the snippet matching the text before the cursor |
+| `<C-l>` | insert | Jump to the next placeholder |
+| `<C-h>` | insert | Jump to the previous placeholder |
+| `<C-c>` | insert | Stop the active snippet session |
+
+`<C-j>` overrides the Insert-mode newline that `<C-j>` is otherwise equivalent to. Change it with `plugins.mini-snippets.settings.mappings.expand` (set to `""` to disable).
+
+`mini.snippets` has no filetype keying: `config.snippets` must be an array, and scoping by language requires a loader function that inspects `context.lang`. Nixvim types `settings` as a `lua value`, which rejects functions, so each language overlay supplies its loader via `lib.nixvim.mkRaw`. The snippet bodies themselves stay declarative Nix — see the `pythonSnippets` binding in `languages/python.nix`. A loader must also *return* an array; returning a dict of snippets is silently dropped.
+
+Prefixes are expanded from blink.cmp as well: they appear as completion items of kind "snippet", selected with the completion keys above.
+
 ### Optional plugin actions
 
 The following actions can be mapped but are not defined as keymaps in `config/plugins/`:

@@ -11,6 +11,7 @@ _: {
           ghost_text.enabled = true;
         };
         signature.enabled = true;
+        snippets.preset = "mini_snippets";
         appearance = {
           use_nvim_cmp_as_default = true;
           nerd_font_variant = "normal";

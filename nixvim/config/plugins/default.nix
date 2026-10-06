@@ -4,6 +4,7 @@ _: {
     ./linter.nix
     ./icon.nix
     ./completion.nix
+    ./snippets.nix
     ./treesitter.nix
     ./snacks.nix
     ./which-keys.nix
