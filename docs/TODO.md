@@ -97,7 +97,7 @@ which-key's live node tree:
 
 All eight labels resolve. `Mappings.notifs` is `0`.
 
-The **real** inconsistency is elsewhere and is worth fixing:
+The **real** inconsistency is elsewhere, and neither half of it survives checking:
 
 | Prefix | `action = ""` keymap? | `settings.spec` entry? | Renders as |
 |---|---|---|---|
@@ -115,22 +115,80 @@ Tasks:
       in `nixvim/config/plugins/which-keys.nix`. Verified: `check_which_key_spec.sh`
       reports 9 entries / `notifs: 0`; `check_group_icons.sh` reports all 9 icons
       `OK` against JetBrainsMono Nerd Font; a live `VimEnter`-forced load of the
-      real generated config shows `lhs=<leader>g group=true desc=Git` in
-      `which-key.config.mappings`; `.#base`, `.#nix`, `.#python` all build with
-      9 spec groups; `alejandra --check` clean.
+      real generated config shows `lhs=<leader>g group=true desc=Git`;
+      `.#base`, `.#nix`, `.#python` all build with 9 spec groups;
+      `alejandra --check` clean.
 - [x] Decide whether the `action = ""` keymaps are wanted at all. **Decision: keep
       them.** `<leader>g` (`config/plugins/snacks.nix`) and `<leader>d`
       (`config/diagnostic.nix`) keep their `action = ""` entries — the prefix stays
       a real no-op mapping rather than an undefined key. The spec entry added above
       is what makes the label render; the keymap is a deliberate extra, not the
       mechanism.
-- [ ] Consistency: `<leader>n` and `<leader>x` still have a spec entry but no
-      `action = ""` keymap. Decide whether to add them. Left alone for now —
-      adding them is a behaviour change, not a fix.
-- [ ] Correct `nixvim-keymaps/SKILL.md`, which states the two-halves rule without
-      the mechanism and implies a missing `action = ""` breaks the label. It does not:
-      a spec entry alone renders the group. The rule needs rewording so a future
-      edit does not "restore" the missing halves.
+- [x] Consistency: `<leader>n` and `<leader>x` have a spec entry but no
+      `action = ""` keymap. **Decision: decline, `[-]`-style.** Re-measured on the
+      real generated `.#python` config, and the premise of the task was wrong —
+      the missing keymap is not what renders the group, so adding them would add
+      two dead mappings for no visible gain. See the two probes below.
+- [x] Correct the two-halves rule. **Done, but the named file was already
+      correct** — `.opencode/skills/nixvim-keymaps/SKILL.md` was fixed in
+      `a9968b3 docs(skills): correct the nixvim-keymaps group-label rule`, which
+      *predates* this audit (`204a0fb`). `nixvim/docs/keymaps.md:63` is correct
+      too. The one remaining copy of the wrong rule was the repo root
+      **`AGENTS.md:50-52`**, which asserted "A group label needs both halves".
+      Rewritten to the measured rule.
+
+#### The two probes that settle both open questions
+
+Probe 1 — parse the spec extracted from the generated `init.lua` and read each
+prefix's group flag against its live `maparg`:
+
+```
+parsed mappings = 9, notifs = 0
+<Space> children:
+  <Space>c  group=true  desc=Code
+  <Space>d  group=true  desc=Diagnostic
+  <Space>f  group=true  desc=Find
+  <Space>g  group=true  desc=Git
+  <Space>n  group=true  desc=New
+  <Space>s  group=true  desc=Show
+  <Space>t  group=true  desc=Test
+  <Space>x  group=true  desc=Close
+bare-prefix maparg, normal mode:
+  <Space>s  UNDEFINED
+  <Space>f  UNDEFINED
+  <Space>g  mapped -> rhs="" desc="Git"
+  <Space>c  UNDEFINED
+  <Space>d  mapped -> rhs="" desc="Diagnostic"
+  <Space>t  UNDEFINED
+  <Space>n  UNDEFINED
+  <Space>x  UNDEFINED
+```
+
+`<leader>n` and `<leader>x` are `UNDEFINED` as mappings and still `group=true`.
+The `action = ""` keymap is therefore not the label mechanism, which is exactly
+what the corrected `SKILL.md` and `keymaps.md` already say.
+
+Probe 2 — the documented way to reach this state does **not** work, and the
+"verified" snippet in `SKILL.md` is wrong about the API:
+
+- `require("which-key")` exports only `add did_setup register setup show _queue`.
+  There is no `which-key.config` and no `which-key.Mappings`; the snippet in
+  `SKILL.md` and in this audit's earlier revision that reads
+  `which-key.config.mappings` was **wrong**.
+- The working path is `require("which-key.mappings")`, the same internal module
+  `check_which_key_spec.sh` uses. Exports: `VERSION _parse add create error
+  expect fields log notifs notify parse warn`.
+- `M.parse()` with no arguments throws `attempt to index local 'spec' (a nil
+  value)` (`mappings.lua:110`) — the registered spec is not reachable that way.
+  The spec has to be extracted from the generated `init.lua` and passed in.
+- `M.create(m)` is the *keymap setter* (`assert(m.lhs)`, `assert(m.mode)`,
+  `assert(m.rhs)`, then `vim.keymap.set`), not a tree builder. Passing a raw spec
+  entry to it fails with `Missing lhs`.
+- `M.parse(spec)` returns a flat list of parsed mappings with `lhs` (with
+  `<leader>` normalised to a literal space), `mode`, `desc` and `group`.
+
+`SKILL.md`'s "Do not trust these as validation" section is otherwise accurate and
+was left alone; only the API reference was wrong.
 
 ### Gotcha found while fixing A2: PUA glyphs do not survive a read/edit round-trip
 

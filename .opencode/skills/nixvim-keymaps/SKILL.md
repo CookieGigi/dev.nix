@@ -56,21 +56,40 @@ kept deliberately.
 
 **Do not "restore" the missing halves.** Six of the nine group labels
 (`<leader>s f c t n x`) have no `action = ""` keymap and all render correctly.
-Verified by loading the generated config and reading `which-key.config.mappings`,
-where all nine appear with `group = true`:
+
+To check this yourself, note that `require("which-key")` exports only `add
+did_setup register setup show _queue` — there is no `which-key.config` and no
+`which-key.Mappings`. The internal module is `which-key.mappings`, and it has to
+be handed the spec explicitly: `Mappings.parse()` with no argument throws
+`attempt to index local 'spec' (a nil value)`. So extract the spec from the
+generated `init.lua` the way `check_which_key_spec.sh` does, then parse it:
+
+```lua
+local M = require("which-key.mappings")
+local spec = assert(loadfile("/tmp/nixvim-keymaps-spec.lua"))()  -- from the check script
+local list = M.parse(spec)
+-- list entries carry lhs (with <leader> normalised to a space), mode, desc, group
+```
+
+`Mappings.create(m)` is the *keymap setter* (`assert(m.lhs)`, `assert(m.mode)`,
+`assert(m.rhs)`, then `vim.keymap.set`), not a tree builder — passing it a raw
+spec entry fails with `Missing lhs`.
+
+On `.#python`, the nine spec entries alone produce:
 
 ```
-loaded=true mappings=306
-  lhs=g              group=true   desc=Go to
-  lhs=<leader>s      group=true   desc=Show
-  lhs=<leader>f      group=true   desc=Find
-  lhs=<leader>g      group=true   desc=Git
-  lhs=<leader>c      group=true   desc=Code
-  lhs=<leader>d      group=true   desc=Diagnostic
-  lhs=<leader>t      group=true   desc=Test
-  lhs=<leader>n      group=true   desc=New
-  lhs=<leader>x      group=true   desc=Close
+parsed mappings = 9, notifs = 0
+  <Space>c  group=true  desc=Code          <Space>g  group=true  desc=Git
+  <Space>d  group=true  desc=Diagnostic    <Space>n  group=true  desc=New
+  <Space>f  group=true  desc=Find          <Space>s  group=true  desc=Show
+  <Space>t  group=true  desc=Test          <Space>x  group=true  desc=Close
+bare-prefix maparg, normal mode:
+  <Space>n  UNDEFINED                      <Space>x  UNDEFINED
+  <Space>d  mapped -> rhs="" desc="Diagnostic"
+  <Space>g  mapped -> rhs="" desc="Git"
 ```
+
+`<leader>n` and `<leader>x` are `UNDEFINED` as mappings and still `group=true`.
 
 If you add a no-op prefix mapping, it belongs in the module that owns the group's
 bindings — never in `which-keys.nix`, which holds only the spec.

@@ -47,9 +47,12 @@ cd nixvim && nix run nixpkgs#alejandra -- --check flake.nix languages/python.nix
   `"__unkeyed-N" = "<leader>x";`, never `{ ["<leader>x"] = ...; }` (that is which-key v1).
 - Do not trust `:checkhealth which-key` under headless nvim; it writes to a buffer that
   is never printed. Use `.opencode/skills/nixvim-keymaps/scripts/check_which_key_spec.sh`.
-- A group label needs both halves: a `keymaps` entry with `action = ""` in the feature
-  module, and a `which-key.settings.spec` entry with `group` + `icon`. All group labels
-  live in `nixvim/config/plugins/which-keys.nix`.
+- A group label is one thing: a `which-key.settings.spec` entry with `group` + `icon`, and
+  all group labels live in `nixvim/config/plugins/which-keys.nix`. That entry alone is what
+  renders the label. A `keymaps` entry with `action = ""` is a separate, optional extra that
+  only makes the bare prefix a real no-op mapping -- only `<leader>d` (`config/diagnostic.nix`)
+  and `<leader>g` (`config/plugins/snacks.nix`) have one. Do not "restore" the missing halves:
+  six of the nine labels have no `action = ""` keymap and all render as groups.
 - `icon = ""` is not a no-op -- empty string is truthy in Lua and renders a blank
   instead of falling through to which-key's auto-derivation rules. Omit `icon` instead.
 - Keymap changes require updating `nixvim/docs/keymaps.md`.
