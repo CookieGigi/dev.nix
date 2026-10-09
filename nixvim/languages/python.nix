@@ -207,7 +207,17 @@ in {
     )
   ];
 
-  plugins.conform-nvim.settings.formatters_by_ft.python = ["ruff_format"];
+  # `ruff_format` alone does not sort imports -- `ruff format` leaves an
+  # unsorted block untouched. `ruff_organize_imports` is the separate conform
+  # formatter that runs `ruff check --fix --select=I001`, so it has to be listed
+  # explicitly. Order matters: isort runs first, then the formatter, so a block
+  # that sorting reflowed still gets formatted in the same pass. `format_on_save`
+  # lives in config/plugins/formatter.nix and picks this list up, so both run on
+  # every save as well as on `<leader>cf`.
+  plugins.conform-nvim.settings.formatters_by_ft.python = [
+    "ruff_organize_imports"
+    "ruff_format"
+  ];
 
   plugins.lint.lintersByFt.python = ["ruff"];
 
