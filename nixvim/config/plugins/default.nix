@@ -7,6 +7,7 @@ _: {
     ./snippets.nix
     ./treesitter.nix
     ./snacks.nix
+    ./lualine.nix
     ./which-keys.nix
     ./actions.nix
     ./neotest.nix
