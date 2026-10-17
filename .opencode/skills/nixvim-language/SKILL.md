@@ -1,6 +1,6 @@
 ---
 name: nixvim-language
-description: Adds or changes a per-language overlay in the Nixvim config at nixvim/languages/ in this repo, modelled on languages/python.nix and languages/nix.nix. This skill should be used when a request mentions adding support for a language, a new LSP server for a language, a formatter or linter for a filetype, a neotest adapter or test runner, or a new nixvim package/profile beyond base, nix and python. It encodes the four integration points every overlay must set, the flake wiring that makes an overlay live, the packages.prefix idiom for handing a language environment to an LSP, and a verification script that catches overlays which build but are never wired in.
+description: Adds or changes a per-language overlay in the Nixvim config at nixvim/languages/ in this repo, modelled on languages/python.nix, languages/nix.nix and languages/typescript.nix. This skill should be used when a request mentions adding support for a language, a new LSP server for a language, a formatter or linter for a filetype, a neotest adapter or test runner, or a new nixvim package/profile. It encodes the four integration points every overlay must set, the two registries in flake.nix that make an overlay live, the lib.forSystem API project flakes use to compose several languages into one profile, the packages.prefix idiom for handing a language environment to an LSP, and a verification script that catches overlays which build but are never wired in.
 ---
 
 # Nixvim Language Overlays
@@ -9,16 +9,24 @@ description: Adds or changes a per-language overlay in the Nixvim config at nixv
 
 `nixvim/languages/` holds one module per language. Each overlay is a nixvim
 module that wires four things for a single language, and `nixvim/flake.nix`
-composes overlays into named packages.
+holds two registries -- overlay per language, tools per language -- from which
+it generates the named packages, the per-language devShells, and the
+`lib.forSystem` API that project flakes use to compose several languages into a
+single profile.
 
-Two failure modes make this harder than it looks:
+Three failure modes make this harder than it looks:
 
 1. **An overlay can be perfect and still do nothing.** Nothing imports
-   `languages/` automatically. `flake.nix` lists module paths explicitly, so an
-   overlay that is not named there is dead code that still type-checks.
+   `languages/` automatically. The `languages` registry in `flake.nix` lists
+   module paths explicitly, so an overlay that is not named there is dead code
+   that still type-checks.
 2. **A wrong attribute name fails silently.** `plugins.lint.lintersByFt` is
    freeform, so `lintersByFt.rustt` is accepted and quietly produces no linter.
    `nix build` succeeds. Nothing warns.
+3. **A devShell bug can hide from every cheap check.** `nix flake show` only
+   shallow-evaluates `devShells`, so a `toolsFor` that returns the wrong shape
+   prints a name and a type and looks fine. Only `nix build .#devShells...`
+   forces it.
 
 Verify against the config the package really generates, not against the source.
 
@@ -26,8 +34,10 @@ Verify against the config the package really generates, not against the source.
 
 - Config root: `nixvim/`. Core in `config/`, per-plugin in `config/plugins/`,
   per-language overlays in `languages/`.
-- Overlays that exist: `nix.nix`, `python.nix`. Packages built: `base`, `nix`,
-  `python`.
+- Overlays that exist: `nix.nix`, `python.nix`, `typescript.nix`. Packages built:
+  `base`, `nix`, `python`, `typescript` (all generated from the registry).
+- Consumers: `cookie-agent` (python + typescript), `hello-python`,
+  `hello-typescript`, `kata/python`.
 - `<leader>` is Space (`nixvim/config/opts.nix`).
 - Every treesitter grammar is already installed (nixvim's
   `grammarPackages` default is `package.allGrammars`), so a new language needs
@@ -100,30 +110,65 @@ Notes that are easy to get wrong:
 
 ## Wiring it into flake.nix
 
-An overlay does nothing until a package composes it:
+`flake.nix` keeps two registries and derives everything else. An overlay does
+nothing until it is in `languages`, and its shell tools do nothing until they
+are in `languageTools`:
 
 ```nix
-rustPkg = mkNvim [
-  ./languages/nix.nix
-  ./languages/rust.nix
-];
-# ...
-packages = { ... rust = rustPkg; };
-```
+languages = {
+  nix = ./languages/nix.nix;
+  python = ./languages/python.nix;
+  typescript = ./languages/typescript.nix;
+};
 
-List `./languages/nix.nix` first in every profile: it carries `nil`, which
-formats the flake files you are editing while you edit them.
-
-Add a matching `devShells.<lang>` entry for the tools the overlay names, so
-they are on `PATH` in the terminal as well:
-
-```nix
-rust = pkgs.mkShell {
-  packages = [ rustPkg pkgs.rust-analyzer pkgs.rustfmt ];
+languageToolsFor = system: let
+  pkgs = inputs.nixpkgs.legacyPackages.${system};
+in {
+  nix = [];                          # nil ships in the nixvim wrapper
+  python = [
+    (pkgs.python3.withPackages (ps: [ps.pytest]))  # neotest execs pytest
+    pkgs.ruff
+    pkgs.basedpyright
+  ];
+  typescript = [
+    pkgs.nodejs_24                   # runs the project's eslint
+    pkgs.prettier
+  ];
 };
 ```
 
-Name the package after the language. `check_language.sh` relies on it.
+`packages` and `devShells` are generated with `builtins.mapAttrs` from those two
+attrsets, so a language cannot have a profile but no shell, or a shell naming a
+different set of tools than the profile. `base` (no overlay) and `default` (the
+`nix` profile) are the only hand-written entries.
+
+Do not add `eslint_d` to `languageTools.typescript`. nixpkgs' eslint install is
+read-only, so the daemon writes its socket config next to it and dies with EROFS
+(see the comment on `plugins.lint.lintersByFt` in `languages/typescript.nix`).
+`eslint_d` belongs in the overlay's `packages.prefix`, where a project-local
+`node_modules/.bin` wins.
+
+Name things after the language. `check_language.sh` relies on the package name.
+
+### Nix traps in this file, all hit while writing it
+
+- **flake-parts rejects unknown options.** Not just inside `perSystem` (`The
+  option 'perSystem.x86_64-linux.lib' does not exist`), also at the top level
+  (`The option 'lib' does not exist`). A `lib` that closes over `system` is
+  merged in *after* `mkFlake`, with a comment saying why.
+- **`builtins.mapAttrs` applies its function to the name *and* the value.**
+  `mapAttrs (_: mkNvim []) languages` calls the resulting derivation and fails
+  with `attempt to call something which is not a function but a set`. Use both
+  parameters: `(lang: _: mkNvim [lang])`.
+- **Attrsets are recursive.** `toolsFor = langs: toolsFor system langs;` inside
+  the attrset calls *itself*. The outer binding has to be named differently.
+- **Function application binds tighter than attribute selection here.** In
+  `languageToolsFor system.${lang}` Nix calls `languageToolsFor "python"` -- the
+  `.${lang}` is an argument, not a selection. Because `pkgs` inside
+  `languageToolsFor` is a lazy `let`, the resulting `legacyPackages.python`
+  lookup never throws and the failure surfaces far away as `expected a list but
+  found a set`. Write `(languageToolsFor system).${lang}`.
+
 
 ## Handing a language environment to the LSP
 
@@ -229,23 +274,35 @@ nothing in `languages/<lang>.nix` can fix it — add `pythonpath` to the project
 ## Checklist
 
 1. Create `nixvim/languages/<lang>.nix` with the four integration points.
-2. Compose it into a package in `nixvim/flake.nix`, `./languages/nix.nix` first.
-3. Add a `devShells.<lang>` with the tools the overlay names.
-4. `git add` the new file — flakes cannot see untracked files.
-5. `./.opencode/skills/nixvim-language/scripts/check_language.sh <lang>`
+2. Add it to the `languages` registry in `nixvim/flake.nix`, plus its entry in
+   `languageToolsFor`. Nothing else is needed — `packages`, `devShells` and
+   `lib.forSystem` all derive from those two.
+3. `git add` the new file — flakes cannot see untracked files. Until then run
+   `check_language.sh` with `NIXVIM_FLAKE_REF="path:$PWD"`.
+4. `./.opencode/skills/nixvim-language/scripts/check_language.sh <lang> [pkg] [adapter]`
+5. `nix build .#devShells.x86_64-linux.<lang>` — the generated shell is where a
+   wrong `languageToolsFor` entry finally throws.
 6. Format: `nix run nixpkgs#alejandra -- --check flake.nix languages/<lang>.nix config plugins`
 7. If you added keymaps or a group label, run the `nixvim-keymaps` skill's
    scripts and update `nixvim/docs/keymaps.md`.
+8. If a project flake should pick up the language, add its name to that flake's
+   `langs` list — nothing else changes there.
 
 ## Verification
 
-`scripts/check_language.sh <language> [package]` checks the overlay exists, that
-`flake.nix` imports it, that the package builds, and then greps the **generated**
-`init.lua` for each of the four integration points, plus `alejandra --check`.
+`scripts/check_language.sh <language> [package] [adapter]` checks the overlay exists, that
+`flake.nix` names it in the `languages` registry, that the package builds, and then
+greps the **generated** `init.lua` for each of the four integration points, plus
+`alejandra --check`.
 
 It reports `RESULT: PASS`/`FAIL` and exits non-zero on failure. Run it from the
-repo root. Pass a second argument only if the package is not named after the
-language.
+repo root. The second argument is only needed if the package is not named after
+the language; the third only when the neotest module is named after the runner
+(`typescript` → `vitest`).
+
+A new overlay is untracked, and `.#` refuses to evaluate an untracked file
+(`Path 'nixvim/languages/typescript.nix' ... is not tracked by Git`), so pass
+`NIXVIM_FLAKE_REF="path:$PWD"` while authoring one.
 
 Confirm the script itself still works after editing it — a check that cannot fail
 is worthless. Both of these were verified to exit 1:
@@ -260,12 +317,38 @@ is worthless. Both of these were verified to exit 1:
 
 ## Adding a devShell to a downstream project
 
-A separate flake that consumes `nixvim` gets the profile via
-`nixvim.packages.<system>.<name>`; see `hello-python/flake.nix`. It cannot extend
-the config further, because `nixvim/flake.nix` exposes only built packages, not
-its module list. To add per-project settings, the nixvim flake would have to
-export a reusable configuration — reach for that only if a second project
-actually needs it.
+A separate flake that consumes `nixvim` composes its profile through
+`nixvim.lib.forSystem`, which takes the system because `lib` is merged in after
+`mkFlake` and therefore cannot see `perSystem`. One language list feeds both the
+profile and the tools, so the two cannot name different overlays:
+
+```nix
+let
+  langs = ["python" "typescript"];
+  nixvimFor = nixvim.lib.forSystem system;
+in {
+  packages.${system}.default = nixvimFor.mkNvim langs;
+  devShells.${system}.default = pkgs.mkShell {
+    packages = [
+      (nixvimFor.mkNvim langs)
+      (nixvimFor.toolsFor langs)
+      pkgs.uv                       # project-specific extras stay here
+    ];
+  };
+}
+```
+
+`mkNvim` always prepends the `nix` overlay, so nil is there without being asked
+for. See `cookie-agent/flake.nix` (two languages) and `hello-typescript/flake.nix`
+(one).
+
+Do **not** put two `mkNvim` results in one devShell: two `bin/nvim` on `PATH`
+means one silently shadows the other, and the shadowed profile's language is
+simply gone. That is the whole reason this API exists.
+
+Consuming flakes still cannot inject their own nixvim settings — `mkNvim` takes
+no module argument. Reach for that only if a project actually needs it; the
+extension point would be an extra argument threaded through `mkNvimFor`.
 
 ## Reading nixvim's own source
 
