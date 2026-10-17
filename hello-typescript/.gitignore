@@ -1,0 +1,5 @@
+node_modules/
+# `node_modules/` is not optional here: eslint_d writes its daemon socket config
+# to `<eslint dir>/.eslint_d`, so eslint has to come from this project. Nixpkgs'
+# eslint lives in the read-only store, where the daemon cannot start at all.
+coverage/
