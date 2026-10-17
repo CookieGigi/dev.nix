@@ -2,8 +2,12 @@
 
 ## Goal
 
-Training ground for implementing small algorithms and patterns. Python only for now;
-other languages get their own top-level directory when they arrive.
+Training ground for implementing small algorithms and patterns. One kata can be attempted
+in more than one language. Python is the only language so far; others get their own
+top-level directory when they arrive.
+
+Specs and progress live at the repo root so they are never duplicated per language. Only
+the code is per-language.
 
 The user writes the code. The agent proposes kata and evaluates the attempt. **The agent
 does not implement kata solutions** unless explicitly asked to, and never pastes a
@@ -14,33 +18,49 @@ reference implementation while the user is still working.
 ```
 kata/
   AGENTS.md
+  README.md             progress log, one row per attempt
+  katas/
+    NN-slug.md          the spec, language-agnostic
   python/
-    flake.nix            devShell: python 3.14 + pytest, ruff, basedpyright
-    pyproject.toml       pytest + ruff + basedpyright config
+    flake.nix           devShell: python 3.14 + pytest, ruff, basedpyright
+    pyproject.toml      pytest + ruff + basedpyright config
     katas/
-      NN-slug/
-        __init__.py      makes the kata a package (required, see below)
-        kata.md          the spec handed to the user
-        solution.py      written by the user
+      kNNN_snake_case/
+        __init__.py     makes the kata a package (required, see below)
+        solution.py     written by the user
         test_solution.py written by the user
 ```
 
-One directory per kata, zero-padded numeric prefix so ordering is stable, then a short
-kebab-case slug (`003-two-sum`).
+One spec file per kata, zero-padded numeric prefix so ordering is stable, then a short
+kebab-case slug (`003-two-sum.md`). The per-language directory uses the same number and
+slug, but must be a valid Python identifier, so `katas/003-two-sum.md` is the spec for
+`python/katas/k003_two_sum/`. The `k` prefix is required: `003` alone is not an
+identifier.
 
-The agent creates `__init__.py` and `kata.md`. The test file imports relatively --
+This is not cosmetic. pytest's `_pytest/pathlib.py::resolve_package_path` does
+`if not parent.name.isidentifier(): break`, so a directory named `003-two-sum` has no
+package root, the test file is imported as a top-level module, and
+`from .solution import ...` dies with "attempted relative import with no known parent
+package". No `import-mode` or `consider_namespace_packages` setting works around it.
+
+Specs describe the algorithm, not the syntax: no Python type hints in the signature
+block, language idioms in the examples. Language-specific notes go in the per-language
+section at the bottom, which only appears once a second language exists.
+
+The agent creates the spec and `__init__.py`. The test file imports relatively --
 `from .solution import two_sum` -- because every kata would otherwise define a top-level
 module named `solution` and pytest collection fails on the second one.
 
 ## Workflow
 
-1. **Propose.** Pick the next kata that fits the level and create its directory with
-   `kata.md`. Keep the spec short: goal, signature, 2-4 worked examples, constraints,
-   what to think about. No solution code, no pseudocode.
+1. **Propose.** Pick the next kata that fits the level and create `katas/NN-slug.md`.
+   Keep the spec short: goal, signature, 2-4 worked examples, constraints, what to think
+   about. No solution code, no pseudocode. Create the per-language directory with its
+   `__init__.py` when the kata is new.
 2. **Wait.** The user implements. Do not write files in `solution.py` or
    `test_solution.py`.
 3. **Evaluate.** Run the checks below, then review and report. See "Evaluation".
-4. **Advance.** Update `katas/README.md` with the outcome and difficulty actually reached.
+4. **Advance.** Update `README.md` with the outcome and difficulty actually reached.
 
 ### Choosing the next kata
 
@@ -111,8 +131,8 @@ Then review against this rubric, in this order of importance:
 ## Rules
 
 - Do not create, edit, or delete `solution.py` / `test_solution.py` unless the user asks.
-- Do not modify a `kata.md` after the user has started implementing unless the user asks;
-  changing the spec mid-attempt invalidates the evaluation.
+- Do not modify a spec in `katas/` after the user has started implementing unless the user
+  asks; changing the spec mid-attempt invalidates the evaluation.
 - Do not add dependencies. The devShell toolchain (pytest, ruff, basedpyright) is fixed.
 - Do not run `sudo nixos-rebuild` without explicit permission for that specific run.
 - Nix flakes only see git-tracked files. A brand-new kata directory needs `git add` before
