@@ -28,11 +28,12 @@
     packages.${system}.default = nixvimFor.mkNvim langs;
 
     devShells.${system}.default = pkgs.mkShell {
-      packages = [
-        (nixvimFor.mkNvim langs)
-        (nixvimFor.toolsFor langs)
-        pkgs.uv
-      ];
+      packages =
+        [
+          (nixvimFor.mkNvim langs)
+          pkgs.uv
+        ]
+        ++ (nixvimFor.toolsFor langs);
     };
   };
 }

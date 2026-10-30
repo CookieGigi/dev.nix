@@ -329,11 +329,12 @@ let
 in {
   packages.${system}.default = nixvimFor.mkNvim langs;
   devShells.${system}.default = pkgs.mkShell {
-    packages = [
-      (nixvimFor.mkNvim langs)
-      (nixvimFor.toolsFor langs)
-      pkgs.uv                       # project-specific extras stay here
-    ];
+    packages =
+      [
+        (nixvimFor.mkNvim langs)
+        pkgs.uv                     # project-specific extras stay here
+      ]
+      ++ (nixvimFor.toolsFor langs);
   };
 }
 ```

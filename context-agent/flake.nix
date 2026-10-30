@@ -27,11 +27,26 @@
     packages.${system}.default = nixvimFor.mkNvim langs;
 
     devShells.${system}.default = pkgs.mkShell {
-      packages = [
-        (nixvimFor.mkNvim langs)
-        (nixvimFor.toolsFor langs)
-        pkgs.uv
-      ];
+      packages =
+        [
+          (nixvimFor.mkNvim langs)
+          pkgs.uv
+        ]
+        ++ (nixvimFor.toolsFor langs);
+
+      # Put the uv-managed venv first on PATH so that neotest runs the project
+      # interpreter with all project dependencies installed, rather than the
+      # minimal nixpkgs python that only has pytest. The venv may live directly
+      # in $PWD or one level below when the python package is kept in a
+      # subdirectory of the flake root.
+      shellHook = ''
+        for venv in "$PWD/.venv/bin" "$PWD"/*/.venv/bin; do
+          if [ -d "$venv" ]; then
+            export PATH="$venv:$PATH"
+            break
+          fi
+        done
+      '';
     };
   };
 }
