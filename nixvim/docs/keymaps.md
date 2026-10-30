@@ -85,6 +85,12 @@ These bindings are defined in `config/plugins/actions.nix`, `config/plugins/form
 | `<leader>cc` | Normal, Visual | Toggle comments | `keymap.nix` |
 | `<leader>nt` | Normal | New tab | `keymap.nix` |
 | `<leader>xt` | Normal | Close tab | `keymap.nix` |
+| `<C-h>` | Normal | Focus left window | `keymap.nix` |
+| `<C-j>` | Normal | Focus lower window | `keymap.nix` |
+| `<C-k>` | Normal | Focus upper window | `keymap.nix` |
+| `<C-l>` | Normal | Focus right window | `keymap.nix` |
+| `<C-p>` | Normal | Previous file | `keymap.nix` |
+| `<C-n>` | Normal | Next file | `keymap.nix` |
 | `<leader>ff` | Normal | Find files | Snacks |
 | `<leader>fg` | Normal | Live grep | Snacks |
 | `<leader>gg` | Normal | Open Lazygit | Snacks |

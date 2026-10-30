@@ -26,6 +26,46 @@ _: {
       action = "<cmd>tabclose<CR>";
     }
 
+    # Window navigation
+    {
+      key = "<C-h>";
+      mode = "n";
+      options.desc = "Focus left window";
+      action = "<C-w>h";
+    }
+    {
+      key = "<C-j>";
+      mode = "n";
+      options.desc = "Focus lower window";
+      action = "<C-w>j";
+    }
+    {
+      key = "<C-k>";
+      mode = "n";
+      options.desc = "Focus upper window";
+      action = "<C-w>k";
+    }
+    {
+      key = "<C-l>";
+      mode = "n";
+      options.desc = "Focus right window";
+      action = "<C-w>l";
+    }
+
+    # Buffer navigation
+    {
+      key = "<C-p>";
+      mode = "n";
+      options.desc = "Previous file";
+      action = "<cmd>bprevious<CR>";
+    }
+    {
+      key = "<C-n>";
+      mode = "n";
+      options.desc = "Next file";
+      action = "<cmd>bnext<CR>";
+    }
+
     # Comments
     {
       key = "<leader>cc";
