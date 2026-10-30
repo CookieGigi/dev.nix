@@ -111,10 +111,11 @@
             lang: _:
               pkgs.mkShell {
                 name = "nvim-${lang}";
-                packages = [
-                  languagePackages.${lang}
-                  (nixvimFor.toolsFor [lang])
-                ];
+                packages =
+                  [
+                    languagePackages.${lang}
+                  ]
+                  ++ (nixvimFor.toolsFor [lang]);
               }
           )
           languages;
