@@ -1,5 +1,11 @@
 # Nested git repositories. Each is a repository in its own right, so adding one
 # here would record a gitlink (or an embedded-repo warning) instead of its files.
-# cookie-agent/cookie-agent/ also holds a .env file.
+# cookie-agent/cookie-agent/ and context-agent/context-agent/ also hold a .env file.
 /cookie-agent/cookie-agent/
+/context-agent/context-agent/
 /kata/python/repo/
+/kata/katas/
+
+# Nix build output symlinks
+/result
+/nixvim/result

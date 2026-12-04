@@ -189,6 +189,7 @@ in {
       settings.basedpyright.analysis = {
         typeCheckingMode = "recommended";
         autoSearchPaths = true;
+        diagnosticMode = "workspace";
       };
     };
   };
